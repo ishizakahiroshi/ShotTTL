@@ -40,7 +40,22 @@ $null=New-Item -ItemType Junction -Path $parentLink -Target $outside
 $null=New-Item -ItemType Junction -Path $leafLink -Target $screenshots
 $checks=0;$failures=0
 $savedProfile=$env:USERPROFILE
-$env:USERPROFILE=Join-Path $fixture 'synthetic-profile'
+$profileDir=Join-Path $fixture 'synthetic-profile'
+$env:USERPROFILE=$profileDir
+# Synthetic OneDrive roots and Known Folder locations (Known Folder Move,
+# localized names, a folder moved to another place). The real user folders
+# are never consulted by the checks below.
+$savedOneDrive=@{};foreach($n in 'OneDrive','OneDriveConsumer','OneDriveCommercial'){$savedOneDrive[$n]=[Environment]::GetEnvironmentVariable($n)}
+$oneDrive=Join-Path $profileDir 'OneDrive';$oneDriveBiz=Join-Path $fixture 'OneDrive - Example'
+$knownDocs=Join-Path $fixture 'relocated\Docs';$knownPics=Join-Path $oneDriveBiz 'Bilder'
+$null=New-Item -ItemType Directory -Force -Path (Join-Path $oneDrive 'Pictures\Screenshots'),(Join-Path $oneDrive 'Documents\Reports'),(Join-Path $knownDocs 'Reports'),(Join-Path $knownPics 'Screenshots'),(Join-Path $profileDir 'AppData\Local\Temp\shotttl-test')
+[Environment]::SetEnvironmentVariable('OneDrive',$oneDrive)
+[Environment]::SetEnvironmentVariable('OneDriveCommercial',$oneDriveBiz)
+[Environment]::SetEnvironmentVariable('OneDriveConsumer',$null)
+# A misreported location equal to the profile must not refuse the whole profile.
+$script:fakeKnownFolders=@($knownDocs,$knownPics,$profileDir);$script:fakeKnownPictures=$knownPics
+function Get-KnownFolderPaths { return $script:fakeKnownFolders }
+function Get-KnownPicturesPath { return $script:fakeKnownPictures }
 function Check([string]$Name,[bool]$Condition){
     if($Condition){$script:checks++;Write-Host "PASS $Name"}
     else{$script:failures++;Write-Host "FAIL $Name"}
@@ -52,6 +67,16 @@ try{
     Check 'leaf junction refused' (Test-UnsafeTargetDir $leafLink)
     Check 'ancestor junction refused' (Test-UnsafeTargetDir $aliased)
     Check 'missing child under ancestor junction refused' (Test-UnsafeTargetDir (Join-Path $aliased 'missing'))
+    Check 'OneDrive root refused' (Test-UnsafeTargetDir $oneDrive)
+    Check 'business OneDrive root refused' (Test-UnsafeTargetDir $oneDriveBiz)
+    Check 'OneDrive Pictures refused' (Test-UnsafeTargetDir (Join-Path $oneDrive 'Pictures'))
+    Check 'OneDrive Documents subfolder refused' (Test-UnsafeTargetDir (Join-Path $oneDrive 'Documents\Reports'))
+    Check 'relocated Documents refused' (Test-UnsafeTargetDir $knownDocs)
+    Check 'relocated Documents subfolder refused' (Test-UnsafeTargetDir (Join-Path $knownDocs 'Reports'))
+    Check 'moved Pictures refused' (Test-UnsafeTargetDir $knownPics)
+    Check 'OneDrive Pictures Screenshots allowed' (-not(Test-UnsafeTargetDir (Join-Path $oneDrive 'Pictures\Screenshots')))
+    Check 'Screenshots in moved Pictures allowed' (-not(Test-UnsafeTargetDir (Join-Path $knownPics 'Screenshots')))
+    Check 'folder under profile allowed' (-not(Test-UnsafeTargetDir (Join-Path $profileDir 'AppData\Local\Temp\shotttl-test')))
     $marker=Join-Path $fixture 'candidate-marker.txt'
     $null=& pwsh -NoProfile -File $PSCommandPath -SourcePath $SourcePath -RunEntryProbe -TargetDir $aliased -CandidateMarker $marker
     $code=$LASTEXITCODE
@@ -61,6 +86,7 @@ try{
     # Unlink only fixture junction entries; keep synthetic payload for review.
     [IO.Directory]::Delete($leafLink,$false);[IO.Directory]::Delete($parentLink,$false)
     $env:USERPROFILE=$savedProfile
+    foreach($n in $savedOneDrive.Keys){[Environment]::SetEnvironmentVariable($n,$savedOneDrive[$n])}
 }
 Write-Host "RESULT: $checks passed, $failures failed"
 if($failures){exit 1}
