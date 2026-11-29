@@ -77,6 +77,18 @@ try{
     Check 'OneDrive Pictures Screenshots allowed' (-not(Test-UnsafeTargetDir (Join-Path $oneDrive 'Pictures\Screenshots')))
     Check 'Screenshots in moved Pictures allowed' (-not(Test-UnsafeTargetDir (Join-Path $knownPics 'Screenshots')))
     Check 'folder under profile allowed' (-not(Test-UnsafeTargetDir (Join-Path $profileDir 'AppData\Local\Temp\shotttl-test')))
+    # U1-B5: file age is elapsed time, not the local wall-clock difference.
+    $ageDir=Join-Path $fixture 'age';$null=New-Item -ItemType Directory -Path $ageDir -Force
+    $fresh=Join-Path $ageDir 'fresh.png';$stale=Join-Path $ageDir 'stale.png'
+    [IO.File]::WriteAllText($fresh,'synthetic');[IO.File]::WriteAllText($stale,'synthetic')
+    [IO.File]::SetLastWriteTimeUtc($fresh,[datetime]::UtcNow.AddMinutes(-20))
+    [IO.File]::SetLastWriteTimeUtc($stale,[datetime]::UtcNow.AddMinutes(-120))
+    $names=@(Get-CleanupCandidates -Path $ageDir -Minutes 60|ForEach-Object Name)
+    Check 'only files older than retention are candidates' ($names -contains 'stale.png' -and $names -notcontains 'fresh.png')
+    # Simulate the night DST starts: the local wall clock jumps one hour ahead
+    # while the real elapsed time of the fresh file is still 20 minutes.
+    $names=@(& { function Get-Date { [datetime]::Now.AddHours(1) }; Get-CleanupCandidates -Path $ageDir -Minutes 60 }|ForEach-Object Name)
+    Check 'wall-clock jump does not make a fresh file a candidate' ($names -contains 'stale.png' -and $names -notcontains 'fresh.png')
     $marker=Join-Path $fixture 'candidate-marker.txt'
     $null=& pwsh -NoProfile -File $PSCommandPath -SourcePath $SourcePath -RunEntryProbe -TargetDir $aliased -CandidateMarker $marker
     $code=$LASTEXITCODE

@@ -445,7 +445,8 @@ function Test-IsSkippableFile {
     if ($Extensions -notcontains $extension) {
         return $true
     }
-    if ($Item.LastWriteTime -ge $Limit) {
+    # $Limit is UTC; compare in UTC so DST changes do not shift file ages.
+    if ($Item.LastWriteTimeUtc -ge $Limit) {
         return $true
     }
     return $false
@@ -462,7 +463,7 @@ function Get-CleanupCandidates {
         [switch]$Recurse
     )
 
-    $limit = (Get-Date).AddMinutes(-1 * $Minutes)
+    $limit = [DateTime]::UtcNow.AddMinutes(-1 * $Minutes)
     $extensions = @(".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
     $results = New-Object System.Collections.Generic.List[System.IO.FileInfo]
 
