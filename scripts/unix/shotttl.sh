@@ -535,11 +535,13 @@ cleanup() {
     if [ "$INCLUDE_SUBFOLDERS" -eq 1 ]; then
         find_command=(find "$target" -type f -print0)
     else
-        find_command=(find "$target" -type d ! -path "$target" -prune -o -type f -print0)
+        # Depth limits instead of -path "$target": -path treats the target
+        # name as a glob, so names with * or [ ] would break the match.
+        find_command=(find "$target" -mindepth 1 -maxdepth 1 -type f -print0)
     fi
 
     while IFS= read -r -d '' file; do
-        relative="${file#$target/}"
+        relative="${file#"$target"/}"
         base="$(basename "$file")"
         case "$relative" in
             .*|*/.*) continue ;;

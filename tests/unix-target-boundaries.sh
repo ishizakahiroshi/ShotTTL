@@ -182,6 +182,33 @@ run_target "$hx" "$hx/Bilder/Bildschirmfotos"
 check 'screenshot folder under XDG Pictures still allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
 check 'user-dirs.dirs is parsed, not executed' "$([ ! -e "$marker" ] && echo 0 || echo 1)"
 
+# --- U1-B6: glob characters in the target name ----------------------------
+# The target path must be matched literally, not as a find -path pattern.
+bracket="$fixture/outside/Shots [2026]"
+old_png "$bracket"
+old_png "$bracket/sub"
+run_target "$h" "$bracket"
+r=0
+[ "$RUN_CODE" -eq 0 ] || r=1
+case "$RUN_OUT" in *"Would remove: $bracket/old.png"*) ;; *) r=1 ;; esac
+case "$RUN_OUT" in *"Would remove: $bracket/sub/old.png"*) r=1 ;; esac
+check 'target with [ ] lists its own images only' "$r"
+
+star="$fixture/outside/shots*"
+if mkdir -p "$star/old" 2>/dev/null && [ -d "$star/old" ]; then
+    old_png "$star"
+    old_png "$star/old"
+    old_png "$star/old/deep"
+    run_target "$h" "$star"
+    r=0
+    [ "$RUN_CODE" -eq 0 ] || r=1
+    case "$RUN_OUT" in *"Would remove: $star/old.png"*) ;; *) r=1 ;; esac
+    case "$RUN_OUT" in *"Would remove: $star/old/"*) r=1 ;; esac
+    check 'target with * still skips subfolders by default' "$r"
+else
+    printf 'SKIP * in folder name (not allowed by this file system)\n'
+fi
+
 # --- sentinels ------------------------------------------------------------
 r=0
 for f in "$h/Documents/old.png" "$h/Pictures/Screenshots/old.png" "$outside/old.png"; do
