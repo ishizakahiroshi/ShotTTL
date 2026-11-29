@@ -174,17 +174,24 @@ normalize_path() {
     strip_trailing_slashes "$normalized"
 }
 
-# Return 0 if any path component (including intermediate dirs) is a symlink.
-# Used to block allowlist/denylist escapes via e.g. ~/Pictures -> /evil.
-path_has_symlink_component() {
-    local path cur rest part
-    path="$(strip_trailing_slashes "$1")"
+# Return 0 if PATH lies lexically below BASE and any component after BASE is a
+# symlink. Components above BASE are not inspected, so a HOME reached through
+# a system link (e.g. /home -> /var/home) is not refused wholesale.
+path_has_symlink_below() {
+    local base path prefix rest cur part
+    base="$(strip_trailing_slashes "$1")"
+    path="$(strip_trailing_slashes "$2")"
+    case "$base" in
+        /) prefix="/" ;;
+        /*) prefix="$base/" ;;
+        *) return 1 ;;
+    esac
     case "$path" in
-        /*) rest="${path#/}" ;;
+        "$prefix"*) rest="${path#"$prefix"}" ;;
         *) return 1 ;;
     esac
 
-    cur=""
+    cur="${prefix%/}"
     while [ -n "$rest" ]; do
         part="${rest%%/*}"
         if [ "$part" = "$rest" ]; then
@@ -201,29 +208,93 @@ path_has_symlink_component() {
     return 1
 }
 
+# Print the folder configured for XDG user directory NAME (DESKTOP, DOCUMENTS,
+# DOWNLOAD, PICTURES). user-dirs.dirs is parsed as text and never sourced.
+# Only "$HOME", "$HOME/..." and absolute values are accepted.
+xdg_user_dir() {
+    local name config_home file line value found
+    name="$1"
+    config_home="${XDG_CONFIG_HOME:-}"
+    case "$config_home" in
+        /*) ;;
+        *) config_home="$HOME/.config" ;;
+    esac
+    file="$config_home/user-dirs.dirs"
+    [ -f "$file" ] || return 1
+
+    found=""
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "XDG_${name}_DIR="*) found="${line#"XDG_${name}_DIR="}" ;;
+        esac
+    done < "$file"
+
+    value="$found"
+    value="${value#\"}"
+    value="${value%\"}"
+    case "$value" in
+        '$HOME') printf '%s\n' "$HOME" ;;
+        '$HOME/'*) printf '%s/%s\n' "$HOME" "${value#'$HOME/'}" ;;
+        /*) printf '%s\n' "$value" ;;
+        *) return 1 ;;
+    esac
+}
+
+# Return 0 if DIR names the same existing directory as any newline-separated
+# entry in LIST. -ef compares device and inode, so differences in case on
+# case-insensitive file systems and symlinked locations are both absorbed.
+same_dir_as_any() {
+    local dir list entry
+    dir="$1"
+    list="$2"
+    [ -d "$dir" ] || return 1
+    while IFS= read -r entry; do
+        [ -n "$entry" ] || continue
+        if [ -d "$entry" ] && [ "$dir" -ef "$entry" ]; then
+            return 0
+        fi
+    done <<EOF
+$list
+EOF
+    return 1
+}
+
+# Usage: is_unsafe_target RAW [RESOLVED]
+# RAW is the path as given (before symlinks are resolved); RESOLVED is the
+# physical path that will actually be cleaned. When RESOLVED is omitted it is
+# computed from RAW.
 is_unsafe_target() {
-    local raw target home_path expanded home_expanded
+    local raw target home_path expanded home_expanded allowed exact_dirs tree_dirs name xdg ancestor
     raw="$1"
     expanded="$(expand_path "$raw")"
     expanded="$(strip_trailing_slashes "$expanded")"
     home_expanded="$(strip_trailing_slashes "$(expand_path "$HOME")")"
-    target="$(normalize_path "$raw")"
+    if [ "$#" -ge 2 ]; then
+        target="$2"
+    else
+        target="$(normalize_path "$raw")"
+    fi
     home_path="$(normalize_path "$HOME")"
 
     case "$target" in
         ""|"/") return 0 ;;
     esac
 
-    # Refuse if the entry point OR any intermediate component is a symlink.
-    # Intermediate links (e.g. ~/Pictures -> /tmp/attacker) otherwise resolve
-    # outside both the allowlist and the home danger prefixes and get allowed.
-    if path_has_symlink_component "$expanded"; then
+    # Refuse a target that is itself a symlink, and any symlink component
+    # below HOME. Intermediate links (e.g. ~/Pictures -> /tmp/attacker)
+    # otherwise resolve outside both the allowlist and the home danger
+    # prefixes and get allowed. This must look at the raw path: the resolved
+    # path never contains a symlink.
+    if [ -L "$expanded" ]; then
+        return 0
+    fi
+    if path_has_symlink_below "$home_expanded" "$expanded" || path_has_symlink_below "$home_path" "$expanded"; then
         return 0
     fi
 
     # Lexical path under $HOME but resolved path escaped $HOME → refuse.
     case "$expanded" in
-        "$home_expanded"|"$home_expanded"/*)
+        "$home_expanded"|"$home_expanded"/*|"$home_path"|"$home_path"/*)
             case "$target" in
                 "$home_path"|"$home_path"/*) ;;
                 *) return 0 ;;
@@ -238,6 +309,15 @@ is_unsafe_target() {
             return 1
             ;;
     esac
+    # Same folders reached with different letter case on a case-insensitive
+    # file system. Only entries without symlinks below HOME qualify, so a
+    # redirected screenshot folder cannot whitelist another location.
+    for allowed in "$home_path/Pictures/Screenshots" "$home_path/.claude/screenshots" "$home_path/Desktop/Screenshots"; do
+        if [ -d "$allowed" ] && [ -d "$target" ] && [ "$target" -ef "$allowed" ] \
+            && ! path_has_symlink_below "$home_path" "$allowed"; then
+            return 1
+        fi
+    done
 
     # Danger list: refuse exact match AND any subfolder (path-prefix). The
     # allowlist above already returned 1 for the dedicated screenshot dirs, so
@@ -247,6 +327,44 @@ is_unsafe_target() {
         "$home_path"|"$home_path/Desktop"|"$home_path/Downloads"|"$home_path/Documents"|"$home_path/Pictures") return 0 ;;
         "$home_path/Desktop"/*|"$home_path/Downloads"/*|"$home_path/Documents"/*|"$home_path/Pictures"/*) return 0 ;;
     esac
+
+    # The same danger list compared by identity (device and inode), plus the
+    # localized or relocated XDG user folders. Desktop and Pictures from XDG
+    # are refused exactly only, so a localized screenshot subfolder such as
+    # "<Pictures>/<Screenshots in the user's language>" keeps working.
+    exact_dirs="$home_path"
+    tree_dirs="$home_path/Desktop
+$home_path/Downloads
+$home_path/Documents
+$home_path/Pictures"
+    for name in DESKTOP DOCUMENTS DOWNLOAD PICTURES; do
+        xdg="$(xdg_user_dir "$name")" || continue
+        [ -d "$xdg" ] || continue
+        # A disabled XDG folder points at HOME; never treat HOME as a subtree.
+        if [ "$xdg" -ef "$home_path" ] || [ "$xdg" -ef / ]; then
+            continue
+        fi
+        case "$name" in
+            DOCUMENTS|DOWNLOAD) tree_dirs="$tree_dirs
+$xdg" ;;
+            *) exact_dirs="$exact_dirs
+$xdg" ;;
+        esac
+    done
+
+    if same_dir_as_any "$target" "$exact_dirs"; then
+        return 0
+    fi
+    ancestor="$target"
+    while :; do
+        if same_dir_as_any "$ancestor" "$tree_dirs"; then
+            return 0
+        fi
+        case "$ancestor" in
+            /|.|"") break ;;
+        esac
+        ancestor="$(dirname "$ancestor")"
+    done
 
     return 1
 }
@@ -258,7 +376,9 @@ detect_default_target() {
     if [ "$os_name" = "Darwin" ] && command -v defaults >/dev/null 2>&1; then
         configured="$(defaults read com.apple.screencapture location 2>/dev/null || true)"
         if [ -n "$configured" ] && [ -d "$(expand_path "$configured")" ] && ! is_unsafe_target "$configured"; then
-            normalize_path "$configured"
+            # Return the unresolved path; the main flow checks it again
+            # before and after resolving symlinks.
+            expand_path "$configured"
             return
         fi
     fi
@@ -269,7 +389,7 @@ $HOME/Desktop/Screenshots"
 
     while IFS= read -r candidate; do
         if [ -n "$candidate" ] && [ -d "$candidate" ] && ! is_unsafe_target "$candidate"; then
-            normalize_path "$candidate"
+            printf '%s\n' "$candidate"
             return
         fi
     done <<EOF
@@ -399,7 +519,10 @@ move_to_trash() {
 
 cleanup() {
     local target cutoff candidates deleted failed freed would_free find_command file relative base mtime size status reason
-    target="$(normalize_path "$TARGET_DIR")"
+    # TARGET_DIR is the resolved path that passed is_unsafe_target; do not
+    # resolve it again here, or the cleaned folder could differ from the
+    # checked one.
+    target="$TARGET_DIR"
     cutoff=$(( $(date +%s) - RETENTION_MINUTES * 60 ))
     candidates=0
     deleted=0
@@ -585,13 +708,20 @@ if [ -z "$TARGET_DIR" ]; then
     TARGET_DIR="$(detect_default_target)"
 fi
 
-TARGET_DIR="$(normalize_path "$TARGET_DIR")"
+# Keep the path as given for the symlink checks, and clean exactly the
+# resolved path that was checked.
+RAW_TARGET_DIR="$TARGET_DIR"
+TARGET_DIR="$(normalize_path "$RAW_TARGET_DIR")"
 
-if is_unsafe_target "$TARGET_DIR"; then
-    log "ERROR" "Refusing unsafe target directory: ${TARGET_DIR}"
-    printf 'ShotTTL refuses to clean this broad or unsafe target: %s\n' "$TARGET_DIR" >&2
-    exit 1
-fi
+refuse_if_unsafe_target() {
+    if is_unsafe_target "$RAW_TARGET_DIR" "$TARGET_DIR"; then
+        log "ERROR" "Refusing unsafe target directory: ${TARGET_DIR}"
+        printf 'ShotTTL refuses to clean this broad or unsafe target: %s\n' "$TARGET_DIR" >&2
+        exit 1
+    fi
+}
+
+refuse_if_unsafe_target
 
 if [ ! -d "$TARGET_DIR" ]; then
     if [ "$CREATE_TARGET_IF_MISSING" -eq 1 ]; then
@@ -600,6 +730,16 @@ if [ ! -d "$TARGET_DIR" ]; then
         else
             log "ERROR" "Failed to create target directory: ${TARGET_DIR}"
             printf 'Failed to create target directory: %s\n' "$TARGET_DIR" >&2
+            exit 1
+        fi
+        # A path such as missing/../Documents can only be resolved once the
+        # missing component exists. Resolve again and repeat the check so the
+        # folder that is cleaned is always one that passed the check.
+        TARGET_DIR="$(normalize_path "$RAW_TARGET_DIR")"
+        refuse_if_unsafe_target
+        if [ ! -d "$TARGET_DIR" ]; then
+            log "ERROR" "Target directory does not exist after creation: ${TARGET_DIR}"
+            printf 'Target directory does not exist after creation: %s\n' "$TARGET_DIR" >&2
             exit 1
         fi
     else

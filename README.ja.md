@@ -192,7 +192,8 @@ ShotTTL は削除系ツールなので、安全側に倒しています。
 - 完全削除は `-DeleteMode Delete` または `--delete` 指定時だけです。
 - 実行前に dry-run で対象を確認できます。
 - ホームフォルダ、Desktop、Downloads、Documents、Pictures など広すぎるフォルダは拒否します。これらの**直下のサブフォルダ**（例: `Documents\Reports`）も同様に拒否します。例外は上記の `-TargetDir` / `--target` で列挙したスクリーンショット専用フォルダのみです。
-- target に Reparse Point / symlink を指定された場合は拒否します。Unix ではパス途中の中間 symlink（例: `~/Pictures` 自体が symlink）も拒否し、許可・拒否判定のすり抜けを防ぎます。Windows では `-IncludeSubfolders` 時に reparse point ディレクトリ（junction / ディレクトリ symlink）へ降りません。
+- macOS / Linux では、これらのフォルダを実体（同じフォルダかどうか）でも比べます。大文字小文字を区別しないディスクで `~/documents` のように書いた場合も拒否します。`~/.config/user-dirs.dirs` の XDG ユーザーフォルダ（例: 言語ごとの名前のピクチャやドキュメント）も拒否し、XDG のドキュメントとダウンロードはその下のサブフォルダも拒否します。XDG のデスクトップとピクチャの下のサブフォルダは、言語ごとの名前のスクリーンショット用フォルダを使えるように許可したままです。このファイルは文字列として読むだけで、実行はしません。
+- target に Reparse Point / symlink を指定された場合は拒否します。Unix ではホームフォルダより下のパス途中の中間 symlink（例: `~/Pictures` 自体が symlink）も拒否し、許可・拒否判定のすり抜けを防ぎます。Windows では `-IncludeSubfolders` 時に reparse point ディレクトリ（junction / ディレクトリ symlink）へ降りません。
 - Windows では Hidden/System ファイルをスキップします。
 - macOS / Linux ではドットファイルと隠しディレクトリ配下をスキップします。
 - サブフォルダは明示指定時だけ対象にします。

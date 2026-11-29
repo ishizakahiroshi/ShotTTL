@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# Target-boundary checks for scripts/unix/shotttl.sh.
+# Every run uses a synthetic HOME under a fresh temp directory and --dry-run,
+# so no real home, log, or trash is touched and no file is removed.
+
+set -u
+
+# Git Bash / MSYS copies instead of linking unless asked for native links.
+# Other platforms ignore this variable.
+export MSYS="${MSYS:-winsymlinks:nativestrict}"
+
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+product="${1:-$script_dir/../scripts/unix/shotttl.sh}"
+
+fixture="$(mktemp -d "${TMPDIR:-/tmp}/shotttl-unix-boundaries.XXXXXX")" || exit 2
+fixture="$(cd "$fixture" && pwd -P)"
+trap 'rm -rf "$fixture"' EXIT
+
+checks=0
+failures=0
+
+check() {
+    if [ "$2" -eq 0 ]; then
+        checks=$((checks + 1))
+        printf 'PASS %s\n' "$1"
+    else
+        failures=$((failures + 1))
+        printf 'FAIL %s\n' "$1"
+    fi
+}
+
+# run_target HOME TARGET [extra args...] -> sets RUN_CODE and RUN_OUT
+run_target() {
+    local home target
+    home="$1"
+    target="$2"
+    shift 2
+    RUN_OUT="$(cd "$fixture" && HOME="$home" XDG_CONFIG_HOME="$home/.config" bash "$product" --target "$target" --dry-run --keep 1m "$@" 2>&1)"
+    RUN_CODE=$?
+}
+
+expect_refused() {
+    run_target "$1" "$2"
+    case "$RUN_OUT" in
+        *"refuses to clean"*) [ "$RUN_CODE" -eq 1 ] ;;
+        *) false ;;
+    esac
+}
+
+old_png() {
+    mkdir -p "$1"
+    printf 'synthetic image\n' > "$1/old.png"
+    touch -t 202001010000 "$1/old.png"
+}
+
+new_home() {
+    local home
+    home="$fixture/$1"
+    mkdir -p "$home/Desktop" "$home/Downloads" "$home/Documents" "$home/Pictures/Screenshots" "$home/.claude/screenshots"
+    old_png "$home/Documents"
+    old_png "$home/Pictures/Screenshots"
+    printf '%s\n' "$home"
+}
+
+# --- baseline -------------------------------------------------------------
+h="$(new_home plain-home)"
+outside="$fixture/outside/shots"
+old_png "$outside"
+
+run_target "$h" "$h/Pictures/Screenshots"
+check 'allowlisted screenshot folder allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+run_target "$h" "$outside"
+check 'plain folder outside home allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+expect_refused "$h" "$h/Documents"; check 'Documents refused' $?
+expect_refused "$h" "$h/Documents/Reports"; check 'Documents subfolder refused' $?
+expect_refused "$h" "$h"; check 'home refused' $?
+
+RUN_OUT="$(cd "$fixture" && HOME="$h" XDG_CONFIG_HOME="$h/.config" bash "$product" --dry-run 2>&1)"
+RUN_CODE=$?
+case "$RUN_OUT" in *"Target: $h/Pictures/Screenshots"*) r=0 ;; *) r=1 ;; esac
+[ "$RUN_CODE" -eq 0 ] || r=1
+check 'default target detected and allowed' "$r"
+
+# --- U1-S1 / U1-B3: .. through a missing component plus create -----------
+run_target "$h" "$h/nx/../Documents" --create-target-if-missing
+case "$RUN_OUT" in *"refuses to clean"*) r=0 ;; *) r=1 ;; esac
+[ "$RUN_CODE" -eq 1 ] || r=1
+case "$RUN_OUT" in *"Would remove"*) r=1 ;; esac
+check 'missing/../Documents with create refused' "$r"
+
+run_target "$h" "$h/ny/../.." --create-target-if-missing
+case "$RUN_OUT" in *"refuses to clean"*) r=0 ;; *) r=1 ;; esac
+[ "$RUN_CODE" -eq 1 ] || r=1
+check 'missing/../.. with create refused' "$r"
+
+run_target "$h" "$fixture/outside/nz/../shots" --create-target-if-missing
+check 'missing/.. resolving to a plain outside folder allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+
+run_target "$h" "$fixture/outside/new-shots" --create-target-if-missing
+check 'new plain folder created and allowed' "$([ "$RUN_CODE" -eq 0 ] && [ -d "$fixture/outside/new-shots" ] && echo 0 || echo 1)"
+
+# --- U1-S2 / U1-B1: symlinks inside home ---------------------------------
+link_ok=1
+probe_target="$fixture/link-probe-target"
+mkdir -p "$probe_target"
+if ln -s "$probe_target" "$fixture/link-probe" 2>/dev/null && [ -L "$fixture/link-probe" ]; then
+    link_ok=0
+fi
+
+if [ "$link_ok" -eq 0 ]; then
+    hs="$fixture/symlink-home"
+    mkdir -p "$hs/Desktop" "$hs/Downloads" "$hs/Dropbox/Documents"
+    old_png "$fixture/data/Pictures/Screenshots"
+    old_png "$fixture/data/Pictures"
+    old_png "$hs/Dropbox/Documents"
+    ln -s "$fixture/data/Pictures" "$hs/Pictures"
+    ln -s "$hs/Dropbox/Documents" "$hs/Documents"
+
+    expect_refused "$hs" "$hs/Pictures"; check 'Pictures symlinked outside home refused' $?
+    expect_refused "$hs" "$hs/Documents"; check 'Documents symlinked inside home refused' $?
+    expect_refused "$hs" "$fixture/data/Pictures"; check 'real location of symlinked Pictures refused' $?
+    expect_refused "$hs" "$hs/Pictures/Screenshots"; check 'target through symlinked Pictures refused' $?
+
+    # HOME itself reached through a symlink (e.g. /home -> /var/home) and an
+    # outside folder reached through a symlink (e.g. macOS /tmp -> /private/tmp)
+    # must keep working.
+    mkdir -p "$fixture/var-home"
+    ln -s "$fixture/var-home" "$fixture/home-link"
+    real_h="$fixture/var-home/u"
+    mkdir -p "$real_h/Documents" "$real_h/Pictures/Screenshots"
+    old_png "$real_h/Pictures/Screenshots"
+    old_png "$real_h/Documents"
+    lh="$fixture/home-link/u"
+    run_target "$lh" "$lh/Pictures/Screenshots"
+    check 'allowlisted folder under symlinked HOME allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+    expect_refused "$lh" "$lh/Documents"; check 'Documents under symlinked HOME refused' $?
+
+    mkdir -p "$fixture/private-tmp/shotttl-test"
+    ln -s "$fixture/private-tmp" "$fixture/tmp-link"
+    run_target "$h" "$fixture/tmp-link/shotttl-test"
+    check 'outside folder through symlinked parent allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+else
+    printf 'SKIP symlink checks (symlinks unavailable)\n'
+fi
+
+# --- U1-B4: case-insensitive file systems ---------------------------------
+if [ -d "$h/documents" ]; then
+    expect_refused "$h" "$h/documents"; check 'Documents with other case refused' $?
+    expect_refused "$h" "$h/DOCUMENTS/Reports"; check 'Documents subfolder with other case refused' $?
+    run_target "$h" "$h/pictures/screenshots"
+    check 'allowlisted folder with other case allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+else
+    mkdir -p "$h/documents"
+    old_png "$h/documents"
+    run_target "$h" "$h/documents"
+    check 'separate lower-case folder on case-sensitive FS allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+fi
+
+# --- U1-S4: XDG user folders ----------------------------------------------
+hx="$(new_home xdg-home)"
+mkdir -p "$hx/Bilder/Bildschirmfotos" "$hx/Dokumente/Berichte" "$hx/Schreibtisch" "$hx/work/shots" "$hx/.config"
+old_png "$hx/Bilder"
+old_png "$hx/Dokumente/Berichte"
+mkdir -p "$fixture/elsewhere/dl"
+marker="$fixture/xdg-parse-marker"
+{
+    printf '# synthetic user-dirs.dirs\n'
+    printf 'XDG_DESKTOP_DIR="$HOME"\n'
+    printf 'XDG_DOCUMENTS_DIR="$HOME/Dokumente"\n'
+    printf 'XDG_PICTURES_DIR="$HOME/Bilder"\n'
+    printf 'XDG_DOWNLOAD_DIR="%s"\n' "$fixture/elsewhere/dl"
+    printf 'XDG_MUSIC_DIR="$(touch %s)"\n' "$marker"
+} > "$hx/.config/user-dirs.dirs"
+
+expect_refused "$hx" "$hx/Bilder"; check 'XDG Pictures folder refused' $?
+expect_refused "$hx" "$hx/Dokumente"; check 'XDG Documents folder refused' $?
+expect_refused "$hx" "$hx/Dokumente/Berichte"; check 'XDG Documents subfolder refused' $?
+expect_refused "$hx" "$fixture/elsewhere/dl"; check 'XDG Download folder outside home refused' $?
+run_target "$hx" "$hx/work/shots"
+check 'XDG Desktop set to HOME does not refuse other home folders' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+run_target "$hx" "$hx/Bilder/Bildschirmfotos"
+check 'screenshot folder under XDG Pictures still allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+check 'user-dirs.dirs is parsed, not executed' "$([ ! -e "$marker" ] && echo 0 || echo 1)"
+
+# --- sentinels ------------------------------------------------------------
+r=0
+for f in "$h/Documents/old.png" "$h/Pictures/Screenshots/old.png" "$outside/old.png"; do
+    [ -f "$f" ] || r=1
+done
+check 'dry-run left synthetic images in place' "$r"
+
+printf 'RESULT: %s passed, %s failed\n' "$checks" "$failures"
+[ "$failures" -eq 0 ]
