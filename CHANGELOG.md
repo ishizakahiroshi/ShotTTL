@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - macOS / Linux: a target reached through a symlink below the home folder is now refused in every case, including the screenshot folders. If `~/Pictures` or `~/.claude` is a symlink, `~/Pictures/Screenshots` and `~/.claude/screenshots` are refused, and a scheduled run without `--target` exits with code 1 instead of cleaning. Pass the real folder with `--target` (outside Desktop / Downloads / Documents / Pictures) or use a separate screenshot folder. No files are removed when a target is refused.
+- Linux: subfolders of the XDG Pictures and Desktop folders from `~/.config/user-dirs.dirs` (e.g. a localized Pictures folder) are now refused, like subfolders of `~/Pictures` and `~/Desktop`. Only a folder named `Screenshots` directly inside them stays allowed. A localized screenshot folder such as `~/Bilder/Bildschirmfotos` is refused; save screenshots to a `Screenshots` folder or a separate folder and pass it with `--target`.
 
 ## [0.1.0] - 2026-06-09
 

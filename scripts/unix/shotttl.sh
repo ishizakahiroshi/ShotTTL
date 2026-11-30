@@ -299,7 +299,7 @@ EOF
 # physical path that will actually be cleaned. When RESOLVED is omitted it is
 # computed from RAW.
 is_unsafe_target() {
-    local raw target home_path expanded home_expanded allowed exact_dirs tree_dirs name xdg ancestor
+    local raw target home_path expanded home_expanded allowed exact_dirs tree_dirs shot_parent_dirs shot_parent_ok name xdg ancestor
     raw="$1"
     expanded="$(expand_path "$raw")"
     expanded="$(strip_trailing_slashes "$expanded")"
@@ -364,14 +364,18 @@ is_unsafe_target() {
     esac
 
     # The same danger list compared by identity (device and inode), plus the
-    # localized or relocated XDG user folders. Desktop and Pictures from XDG
-    # are refused exactly only, so a localized screenshot subfolder such as
-    # "<Pictures>/<Screenshots in the user's language>" keeps working.
+    # localized or relocated XDG user folders, each refused with any
+    # subfolder. Like ~/Pictures/Screenshots and ~/Desktop/Screenshots, the
+    # one exception is a folder named Screenshots directly inside the XDG
+    # Desktop or Pictures folder, and only when that XDG folder is not
+    # reached through a symlink below HOME.
     exact_dirs="$home_path"
     tree_dirs="$home_path/Desktop
 $home_path/Downloads
 $home_path/Documents
 $home_path/Pictures"
+    shot_parent_dirs=""
+    shot_parent_ok=""
     for name in DESKTOP DOCUMENTS DOWNLOAD PICTURES; do
         xdg="$(xdg_user_dir "$name")" || continue
         [ -d "$xdg" ] || continue
@@ -382,8 +386,16 @@ $home_path/Pictures"
         case "$name" in
             DOCUMENTS|DOWNLOAD) tree_dirs="$tree_dirs
 $xdg" ;;
-            *) exact_dirs="$exact_dirs
-$xdg" ;;
+            *)
+                shot_parent_dirs="$shot_parent_dirs
+$xdg"
+                if [ ! -L "$xdg" ] \
+                    && ! path_has_symlink_below "$home_expanded" "$xdg" \
+                    && ! path_has_symlink_below "$home_path" "$xdg"; then
+                    shot_parent_ok="$shot_parent_ok
+$xdg"
+                fi
+                ;;
         esac
     done
 
@@ -394,6 +406,19 @@ $xdg" ;;
     while :; do
         if same_dir_as_any "$ancestor" "$tree_dirs"; then
             return 0
+        fi
+        if same_dir_as_any "$ancestor" "$shot_parent_dirs"; then
+            # target is the physical path, so its parent here is the real
+            # parent folder; a Screenshots symlink cannot pass this test.
+            if [ "$ancestor" != "$target" ] \
+                && [ "$ancestor" = "$(dirname "$target")" ] \
+                && [ -d "$ancestor/Screenshots" ] \
+                && [ "$target" -ef "$ancestor/Screenshots" ] \
+                && same_dir_as_any "$ancestor" "$shot_parent_ok"; then
+                :
+            else
+                return 0
+            fi
         fi
         case "$ancestor" in
             /|.|"") break ;;

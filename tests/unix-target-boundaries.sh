@@ -247,9 +247,41 @@ expect_refused "$hx" "$hx/Dokumente/Berichte"; check 'XDG Documents subfolder re
 expect_refused "$hx" "$fixture/elsewhere/dl"; check 'XDG Download folder outside home refused' $?
 run_target "$hx" "$hx/work/shots"
 check 'XDG Desktop set to HOME does not refuse other home folders' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
-run_target "$hx" "$hx/Bilder/Bildschirmfotos"
-check 'screenshot folder under XDG Pictures still allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
 check 'user-dirs.dirs is parsed, not executed' "$([ ! -e "$marker" ] && echo 0 || echo 1)"
+
+# Subfolders of the XDG Pictures and Desktop folders are refused like the
+# English ones; only a folder named Screenshots directly inside is allowed.
+mkdir -p "$hx/Bilder/Urlaub" "$hx/Bilder/Screenshots/sub"
+old_png "$hx/Bilder/Urlaub"
+old_png "$hx/Bilder/Bildschirmfotos"
+old_png "$hx/Bilder/Screenshots"
+expect_refused "$hx" "$hx/Bilder/Urlaub"; check 'album under XDG Pictures refused' $?
+expect_refused "$hx" "$hx/Bilder/Bildschirmfotos"; check 'localized screenshot folder under XDG Pictures refused' $?
+expect_refused "$hx" "$hx/Bilder/Screenshots/sub"; check 'subfolder of Screenshots under XDG Pictures refused' $?
+run_target "$hx" "$hx/Bilder/Screenshots"
+check 'Screenshots under XDG Pictures allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+
+hd="$(new_home xdg-desktop-home)"
+mkdir -p "$hd/Schreibtisch/Projekt" "$hd/Schreibtisch/Screenshots" "$hd/.config"
+old_png "$hd/Schreibtisch/Projekt"
+old_png "$hd/Schreibtisch/Screenshots"
+printf 'XDG_DESKTOP_DIR="$HOME/Schreibtisch"\n' > "$hd/.config/user-dirs.dirs"
+expect_refused "$hd" "$hd/Schreibtisch"; check 'XDG Desktop folder refused' $?
+expect_refused "$hd" "$hd/Schreibtisch/Projekt"; check 'subfolder of XDG Desktop refused' $?
+run_target "$hd" "$hd/Schreibtisch/Screenshots"
+check 'Screenshots under XDG Desktop allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+
+if [ "$link_ok" -eq 0 ]; then
+    # XDG Pictures below HOME that is a symlink: like ~/Pictures, its
+    # Screenshots folder is refused even when given by its real location.
+    hl="$(new_home xdg-link-home)"
+    mkdir -p "$fixture/xdg-data/Fotos/Screenshots" "$hl/.config"
+    old_png "$fixture/xdg-data/Fotos/Screenshots"
+    ln -s "$fixture/xdg-data/Fotos" "$hl/Fotos"
+    printf 'XDG_PICTURES_DIR="$HOME/Fotos"\n' > "$hl/.config/user-dirs.dirs"
+    expect_refused "$hl" "$hl/Fotos/Screenshots"; check 'Screenshots through symlinked XDG Pictures refused' $?
+    expect_refused "$hl" "$fixture/xdg-data/Fotos/Screenshots"; check 'real Screenshots behind symlinked XDG Pictures refused' $?
+fi
 
 # --- U1-B6: glob characters in the target name ----------------------------
 # The target path must be matched literally, not as a find -path pattern.
