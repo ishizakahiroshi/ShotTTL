@@ -174,6 +174,28 @@ normalize_path() {
     strip_trailing_slashes "$normalized"
 }
 
+# Collapse the "." and ".." components of an absolute PATH as text, without
+# looking at the file system. Anything above the root stays at "/".
+lexical_collapse() {
+    local rest part out
+    rest="$1"
+    out=""
+    while [ -n "$rest" ]; do
+        part="${rest%%/*}"
+        if [ "$part" = "$rest" ]; then
+            rest=""
+        else
+            rest="${rest#*/}"
+        fi
+        case "$part" in
+            ""|".") ;;
+            "..") out="${out%/*}" ;;
+            *) out="$out/$part" ;;
+        esac
+    done
+    printf '%s\n' "${out:-/}"
+}
+
 # Return 0 if PATH lies lexically below BASE and any component after BASE is a
 # symlink. Components above BASE are not inspected, so a HOME reached through
 # a system link (e.g. /home -> /var/home) is not refused wholesale.
@@ -715,18 +737,28 @@ fi
 RAW_TARGET_DIR="$TARGET_DIR"
 TARGET_DIR="$(normalize_path "$RAW_TARGET_DIR")"
 
+# Usage: refuse_if_unsafe_target RAW RESOLVED
 refuse_if_unsafe_target() {
-    if is_unsafe_target "$RAW_TARGET_DIR" "$TARGET_DIR"; then
-        log "ERROR" "Refusing unsafe target directory: ${TARGET_DIR}"
-        printf 'ShotTTL refuses to clean this broad or unsafe target: %s\n' "$TARGET_DIR" >&2
+    if is_unsafe_target "$1" "$2"; then
+        log "ERROR" "Refusing unsafe target directory: $2"
+        printf 'ShotTTL refuses to clean this broad or unsafe target: %s\n' "$2" >&2
         exit 1
     fi
 }
 
-refuse_if_unsafe_target
+refuse_if_unsafe_target "$RAW_TARGET_DIR" "$TARGET_DIR"
 
 if [ ! -d "$TARGET_DIR" ]; then
     if [ "$CREATE_TARGET_IF_MISSING" -eq 1 ]; then
+        # A path with . or .. through a missing folder cannot be resolved yet.
+        # Check it with those components collapsed as text before creating
+        # anything, so a refused path never leaves new folders behind.
+        RAW_EXPANDED_TARGET="$(expand_path "$RAW_TARGET_DIR")"
+        case "/$RAW_EXPANDED_TARGET/" in
+            */./*|*/../*)
+                refuse_if_unsafe_target "$RAW_TARGET_DIR" "$(normalize_path "$(lexical_collapse "$RAW_EXPANDED_TARGET")")"
+                ;;
+        esac
         if mkdir -p "$TARGET_DIR" 2>/dev/null; then
             log "INFO" "Created missing target directory: ${TARGET_DIR}"
         else
@@ -738,7 +770,7 @@ if [ ! -d "$TARGET_DIR" ]; then
         # missing component exists. Resolve again and repeat the check so the
         # folder that is cleaned is always one that passed the check.
         TARGET_DIR="$(normalize_path "$RAW_TARGET_DIR")"
-        refuse_if_unsafe_target
+        refuse_if_unsafe_target "$RAW_TARGET_DIR" "$TARGET_DIR"
         if [ ! -d "$TARGET_DIR" ]; then
             log "ERROR" "Target directory does not exist after creation: ${TARGET_DIR}"
             printf 'Target directory does not exist after creation: %s\n' "$TARGET_DIR" >&2

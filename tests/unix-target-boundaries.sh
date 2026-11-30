@@ -93,6 +93,23 @@ case "$RUN_OUT" in *"refuses to clean"*) r=0 ;; *) r=1 ;; esac
 [ "$RUN_CODE" -eq 1 ] || r=1
 check 'missing/../.. with create refused' "$r"
 
+# A refused path must be refused before anything is created.
+run_target "$h" "$h/nw/../Documents/newsub" --create-target-if-missing
+case "$RUN_OUT" in *"refuses to clean"*) r=0 ;; *) r=1 ;; esac
+[ "$RUN_CODE" -eq 1 ] || r=1
+[ ! -e "$h/nw" ] || r=1
+[ ! -e "$h/Documents/newsub" ] || r=1
+check 'missing/../Documents/new refused without creating folders' "$r"
+
+run_target "$h" "$h/nv/../Documents" --create-target-if-missing
+r=0
+[ "$RUN_CODE" -eq 1 ] || r=1
+[ ! -e "$h/nv" ] || r=1
+check 'missing/../Documents refused without creating folders' "$r"
+
+run_target "$h" "$h/nu/../new-shots" --create-target-if-missing
+check 'missing/.. resolving to a plain home folder still created and allowed' "$([ "$RUN_CODE" -eq 0 ] && [ -d "$h/new-shots" ] && echo 0 || echo 1)"
+
 run_target "$h" "$fixture/outside/nz/../shots" --create-target-if-missing
 check 'missing/.. resolving to a plain outside folder allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
 
