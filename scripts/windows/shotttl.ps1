@@ -230,7 +230,11 @@ function Get-KnownFolderPaths {
     }
     # DoNotVerify: a folder that does not exist yet could still be created
     # with -CreateTargetIfMissing, so it must be refused too.
-    foreach ($folder in @([Environment+SpecialFolder]::Desktop, [Environment+SpecialFolder]::MyDocuments)) {
+    $desktop = Get-KnownDesktopPath
+    if (-not [string]::IsNullOrWhiteSpace($desktop)) {
+        $paths.Add($desktop) | Out-Null
+    }
+    foreach ($folder in @([Environment+SpecialFolder]::MyDocuments)) {
         try {
             $value = [Environment]::GetFolderPath($folder, [Environment+SpecialFolderOption]::DoNotVerify)
             if (-not [string]::IsNullOrWhiteSpace($value)) {
@@ -262,6 +266,16 @@ function Get-KnownPicturesPath {
     # Real location of the user's Pictures folder ("" when unknown).
     try {
         return [string][Environment]::GetFolderPath([Environment+SpecialFolder]::MyPictures, [Environment+SpecialFolderOption]::DoNotVerify)
+    }
+    catch {
+        return ""
+    }
+}
+
+function Get-KnownDesktopPath {
+    # Real location of the user's Desktop folder ("" when unknown).
+    try {
+        return [string][Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop, [Environment+SpecialFolderOption]::DoNotVerify)
     }
     catch {
         return ""
@@ -334,12 +348,18 @@ function Test-UnsafeTargetDir {
     $knownFolders = @(Get-KnownFolderPaths)
     $oneDriveRoots = @(Get-OneDriveRoots -UserProfile $userProfile)
 
-    # The screenshot folder inside the real Pictures folder stays allowed when
-    # Pictures was moved (e.g. OneDrive Known Folder Move).
+    # The Screenshots folder inside the real Pictures / Desktop folders and
+    # inside each OneDrive root stays allowed when those folders were moved
+    # (e.g. OneDrive Known Folder Move).
     $allowedSources = @(Get-AllowedScreenshotDirs -UserProfile $userProfile)
-    $realPictures = Get-KnownPicturesPath
-    if (-not [string]::IsNullOrWhiteSpace($realPictures)) {
-        $allowedSources += (Join-Path $realPictures "Screenshots")
+    foreach ($realFolder in @((Get-KnownPicturesPath), (Get-KnownDesktopPath))) {
+        if (-not [string]::IsNullOrWhiteSpace($realFolder)) {
+            $allowedSources += (Join-Path $realFolder "Screenshots")
+        }
+    }
+    foreach ($oneDriveRoot in $oneDriveRoots) {
+        $allowedSources += (Join-Path $oneDriveRoot "Pictures\Screenshots")
+        $allowedSources += (Join-Path $oneDriveRoot "Desktop\Screenshots")
     }
 
     $allowed = $allowedSources | ForEach-Object { ConvertTo-NormalizedPath -Path $_ }

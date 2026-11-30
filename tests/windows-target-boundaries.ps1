@@ -48,14 +48,16 @@ $env:USERPROFILE=$profileDir
 $savedOneDrive=@{};foreach($n in 'OneDrive','OneDriveConsumer','OneDriveCommercial'){$savedOneDrive[$n]=[Environment]::GetEnvironmentVariable($n)}
 $oneDrive=Join-Path $profileDir 'OneDrive';$oneDriveBiz=Join-Path $fixture 'OneDrive - Example'
 $knownDocs=Join-Path $fixture 'relocated\Docs';$knownPics=Join-Path $oneDriveBiz 'Bilder'
-$null=New-Item -ItemType Directory -Force -Path (Join-Path $oneDrive 'Pictures\Screenshots'),(Join-Path $oneDrive 'Documents\Reports'),(Join-Path $knownDocs 'Reports'),(Join-Path $knownPics 'Screenshots'),(Join-Path $profileDir 'AppData\Local\Temp\shotttl-test')
+$knownDesktop=Join-Path $oneDrive 'Desktop'
+$null=New-Item -ItemType Directory -Force -Path (Join-Path $oneDrive 'Pictures\Screenshots'),(Join-Path $oneDrive 'Documents\Reports'),(Join-Path $knownDocs 'Reports'),(Join-Path $knownPics 'Screenshots'),(Join-Path $profileDir 'AppData\Local\Temp\shotttl-test'),(Join-Path $knownDesktop 'Screenshots'),(Join-Path $knownDesktop 'Notes'),(Join-Path $oneDriveBiz 'Pictures\Screenshots'),(Join-Path $oneDriveBiz 'Desktop\Screenshots')
 [Environment]::SetEnvironmentVariable('OneDrive',$oneDrive)
 [Environment]::SetEnvironmentVariable('OneDriveCommercial',$oneDriveBiz)
 [Environment]::SetEnvironmentVariable('OneDriveConsumer',$null)
 # A misreported location equal to the profile must not refuse the whole profile.
-$script:fakeKnownFolders=@($knownDocs,$knownPics,$profileDir);$script:fakeKnownPictures=$knownPics
+$script:fakeKnownFolders=@($knownDocs,$knownPics,$knownDesktop,$profileDir);$script:fakeKnownPictures=$knownPics;$script:fakeKnownDesktop=$knownDesktop
 function Get-KnownFolderPaths { return $script:fakeKnownFolders }
 function Get-KnownPicturesPath { return $script:fakeKnownPictures }
+function Get-KnownDesktopPath { return $script:fakeKnownDesktop }
 function Check([string]$Name,[bool]$Condition){
     if($Condition){$script:checks++;Write-Host "PASS $Name"}
     else{$script:failures++;Write-Host "FAIL $Name"}
@@ -76,7 +78,13 @@ try{
     Check 'moved Pictures refused' (Test-UnsafeTargetDir $knownPics)
     Check 'OneDrive Pictures Screenshots allowed' (-not(Test-UnsafeTargetDir (Join-Path $oneDrive 'Pictures\Screenshots')))
     Check 'Screenshots in moved Pictures allowed' (-not(Test-UnsafeTargetDir (Join-Path $knownPics 'Screenshots')))
-    Check 'folder under profile allowed' (-not(Test-UnsafeTargetDir (Join-Path $profileDir 'AppData\Local\Temp\shotttl-test')))
+    Check 'moved Desktop (OneDrive) refused' (Test-UnsafeTargetDir $knownDesktop)
+    Check 'moved Desktop subfolder refused' (Test-UnsafeTargetDir (Join-Path $knownDesktop 'Notes'))
+    Check 'Screenshots in moved Desktop allowed' (-not(Test-UnsafeTargetDir (Join-Path $knownDesktop 'Screenshots')))
+    Check 'business OneDrive Pictures Screenshots allowed' (-not(Test-UnsafeTargetDir (Join-Path $oneDriveBiz 'Pictures\Screenshots')))
+    Check 'business OneDrive Desktop Screenshots allowed' (-not(Test-UnsafeTargetDir (Join-Path $oneDriveBiz 'Desktop\Screenshots')))
+    Check 'business OneDrive Pictures refused' (Test-UnsafeTargetDir (Join-Path $oneDriveBiz 'Pictures'))
+    Check 'folder under profile allowed'(-not(Test-UnsafeTargetDir (Join-Path $profileDir 'AppData\Local\Temp\shotttl-test')))
     # U1-B5: file age is elapsed time, not the local wall-clock difference.
     $ageDir=Join-Path $fixture 'age';$null=New-Item -ItemType Directory -Path $ageDir -Force
     $fresh=Join-Path $ageDir 'fresh.png';$stale=Join-Path $ageDir 'stale.png'
