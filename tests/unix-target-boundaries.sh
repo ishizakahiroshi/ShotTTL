@@ -158,6 +158,23 @@ if [ "$link_ok" -eq 0 ]; then
     case "$RUN_OUT" in *"Would remove"*) r=1 ;; esac
     check 'default target behind symlinked folders refused' "$r"
 
+    # When ~/Pictures is the symlink, the real folder behind it is the real
+    # Pictures folder, so its Screenshots folder is refused too.
+    expect_refused "$hs" "$fixture/data/Pictures/Screenshots"; check 'real Screenshots behind symlinked Pictures refused' $?
+
+    # When only ~/.claude is a symlink, the scheduled run skips it and uses
+    # the next default screenshot folder that can be used.
+    hc="$(new_home claude-link-home)"
+    rm -rf "$hc/.claude" "$hc/Pictures/Screenshots"
+    mkdir -p "$fixture/claude-dotfiles/screenshots" "$hc/Desktop/Screenshots"
+    ln -s "$fixture/claude-dotfiles" "$hc/.claude"
+    RUN_OUT="$(cd "$fixture" && HOME="$hc" XDG_CONFIG_HOME="$hc/.config" bash "$product" --dry-run 2>&1)"
+    RUN_CODE=$?
+    r=0
+    [ "$RUN_CODE" -eq 0 ] || r=1
+    case "$RUN_OUT" in *"Target: $hc/Desktop/Screenshots"*) ;; *) r=1 ;; esac
+    check 'default target skips symlinked .claude and uses the next folder' "$r"
+
     # HOME itself reached through a symlink (e.g. /home -> /var/home) and an
     # outside folder reached through a symlink (e.g. macOS /tmp -> /private/tmp)
     # must keep working.
