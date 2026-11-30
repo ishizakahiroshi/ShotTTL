@@ -271,6 +271,39 @@ expect_refused "$hd" "$hd/Schreibtisch/Projekt"; check 'subfolder of XDG Desktop
 run_target "$hd" "$hd/Schreibtisch/Screenshots"
 check 'Screenshots under XDG Desktop allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
 
+# A Screenshots folder that does not exist yet directly inside the XDG
+# Pictures or Desktop folder is created with --create-target-if-missing, like
+# ~/Pictures/Screenshots. Other missing folders there are still refused
+# before anything is created.
+hm="$(new_home xdg-missing-home)"
+mkdir -p "$hm/Bilder" "$hm/Schreibtisch" "$hm/.config"
+{
+    printf 'XDG_PICTURES_DIR="$HOME/Bilder"\n'
+    printf 'XDG_DESKTOP_DIR="$HOME/Schreibtisch"\n'
+} > "$hm/.config/user-dirs.dirs"
+run_target "$hm" "$hm/Bilder/Screenshots" --create-target-if-missing
+check 'missing Screenshots under XDG Pictures created and allowed' "$([ "$RUN_CODE" -eq 0 ] && [ -d "$hm/Bilder/Screenshots" ] && echo 0 || echo 1)"
+run_target "$hm" "$hm/Schreibtisch/Screenshots" --create-target-if-missing
+check 'missing Screenshots under XDG Desktop created and allowed' "$([ "$RUN_CODE" -eq 0 ] && [ -d "$hm/Schreibtisch/Screenshots" ] && echo 0 || echo 1)"
+
+run_target "$hm" "$hm/Bilder/Bildschirmfotos" --create-target-if-missing
+case "$RUN_OUT" in *"refuses to clean"*) r=0 ;; *) r=1 ;; esac
+[ "$RUN_CODE" -eq 1 ] || r=1
+[ ! -e "$hm/Bilder/Bildschirmfotos" ] || r=1
+check 'missing localized folder under XDG Pictures refused without creating it' "$r"
+
+run_target "$hm" "$hm/Schreibtisch/Neu/Screenshots" --create-target-if-missing
+case "$RUN_OUT" in *"refuses to clean"*) r=0 ;; *) r=1 ;; esac
+[ "$RUN_CODE" -eq 1 ] || r=1
+[ ! -e "$hm/Schreibtisch/Neu" ] || r=1
+check 'missing Screenshots deeper under XDG Desktop refused without creating folders' "$r"
+
+run_target "$hm" "$hm/Bilder/Screenshots/neu" --create-target-if-missing
+case "$RUN_OUT" in *"refuses to clean"*) r=0 ;; *) r=1 ;; esac
+[ "$RUN_CODE" -eq 1 ] || r=1
+[ ! -e "$hm/Bilder/Screenshots/neu" ] || r=1
+check 'missing subfolder of Screenshots under XDG Pictures refused without creating it' "$r"
+
 if [ "$link_ok" -eq 0 ]; then
     # XDG Pictures below HOME that is a symlink: like ~/Pictures, its
     # Screenshots folder is refused even when given by its real location.
@@ -281,6 +314,18 @@ if [ "$link_ok" -eq 0 ]; then
     printf 'XDG_PICTURES_DIR="$HOME/Fotos"\n' > "$hl/.config/user-dirs.dirs"
     expect_refused "$hl" "$hl/Fotos/Screenshots"; check 'Screenshots through symlinked XDG Pictures refused' $?
     expect_refused "$hl" "$fixture/xdg-data/Fotos/Screenshots"; check 'real Screenshots behind symlinked XDG Pictures refused' $?
+
+    # The same when the Screenshots folder does not exist yet: nothing is
+    # created behind the symlinked XDG Pictures folder.
+    hn="$(new_home xdg-link-missing-home)"
+    mkdir -p "$fixture/xdg-data2/Fotos" "$hn/.config"
+    ln -s "$fixture/xdg-data2/Fotos" "$hn/Fotos"
+    printf 'XDG_PICTURES_DIR="$HOME/Fotos"\n' > "$hn/.config/user-dirs.dirs"
+    run_target "$hn" "$fixture/xdg-data2/Fotos/Screenshots" --create-target-if-missing
+    case "$RUN_OUT" in *"refuses to clean"*) r=0 ;; *) r=1 ;; esac
+    [ "$RUN_CODE" -eq 1 ] || r=1
+    [ ! -e "$fixture/xdg-data2/Fotos/Screenshots" ] || r=1
+    check 'missing real Screenshots behind symlinked XDG Pictures refused without creating it' "$r"
 fi
 
 # --- U1-B6: glob characters in the target name ----------------------------

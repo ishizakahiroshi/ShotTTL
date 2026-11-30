@@ -410,11 +410,14 @@ $xdg"
         if same_dir_as_any "$ancestor" "$shot_parent_dirs"; then
             # target is the physical path, so its parent here is the real
             # parent folder; a Screenshots symlink cannot pass this test.
+            # A Screenshots folder that does not exist yet (before
+            # --create-target-if-missing creates it) must be named exactly
+            # Screenshots; the check repeated after mkdir confirms it by -ef.
             if [ "$ancestor" != "$target" ] \
                 && [ "$ancestor" = "$(dirname "$target")" ] \
-                && [ -d "$ancestor/Screenshots" ] \
-                && [ "$target" -ef "$ancestor/Screenshots" ] \
-                && same_dir_as_any "$ancestor" "$shot_parent_ok"; then
+                && same_dir_as_any "$ancestor" "$shot_parent_ok" \
+                && { { [ -d "$ancestor/Screenshots" ] && [ "$target" -ef "$ancestor/Screenshots" ]; } \
+                    || { [ ! -e "$target" ] && [ ! -L "$target" ] && [ "$(basename "$target")" = "Screenshots" ]; }; }; then
                 :
             else
                 return 0
