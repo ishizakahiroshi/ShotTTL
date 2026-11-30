@@ -138,6 +138,26 @@ if [ "$link_ok" -eq 0 ]; then
     expect_refused "$hs" "$fixture/data/Pictures"; check 'real location of symlinked Pictures refused' $?
     expect_refused "$hs" "$hs/Pictures/Screenshots"; check 'target through symlinked Pictures refused' $?
 
+    # A dotfiles manager (e.g. stow) linking ~/.claude: the screenshot folder
+    # reached through the link is refused; the real folder it points at, which
+    # is not inside a danger folder, can be given instead.
+    mkdir -p "$hs/dotfiles/claude"
+    old_png "$hs/dotfiles/claude/screenshots"
+    ln -s "$hs/dotfiles/claude" "$hs/.claude"
+    expect_refused "$hs" "$hs/.claude/screenshots"; check 'screenshot folder through symlinked .claude refused' $?
+    run_target "$hs" "$hs/dotfiles/claude/screenshots"
+    check 'real folder behind symlinked .claude allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+
+    # With every default screenshot folder behind a link, the scheduled run
+    # without --target fails instead of cleaning through the link.
+    RUN_OUT="$(cd "$fixture" && HOME="$hs" XDG_CONFIG_HOME="$hs/.config" bash "$product" --dry-run 2>&1)"
+    RUN_CODE=$?
+    r=0
+    [ "$RUN_CODE" -eq 1 ] || r=1
+    case "$RUN_OUT" in *"refuses to clean"*) ;; *) r=1 ;; esac
+    case "$RUN_OUT" in *"Would remove"*) r=1 ;; esac
+    check 'default target behind symlinked folders refused' "$r"
+
     # HOME itself reached through a symlink (e.g. /home -> /var/home) and an
     # outside folder reached through a symlink (e.g. macOS /tmp -> /private/tmp)
     # must keep working.

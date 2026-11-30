@@ -5,6 +5,11 @@ All notable changes to ShotTTL are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- macOS / Linux: a target reached through a symlink below the home folder is now refused in every case, including the screenshot folders. If `~/Pictures` or `~/.claude` is a symlink, `~/Pictures/Screenshots` and `~/.claude/screenshots` are refused, and a scheduled run without `--target` exits with code 1 instead of cleaning. Pass the real folder with `--target` (outside Desktop / Downloads / Documents / Pictures) or use a separate screenshot folder. No files are removed when a target is refused.
+
 ## [0.1.0] - 2026-06-09
 
 Initial release. Give your screenshots a TTL.
