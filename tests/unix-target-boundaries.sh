@@ -156,6 +156,38 @@ if [ "$link_ok" -eq 0 ]; then
     ln -s "$fixture/private-tmp" "$fixture/tmp-link"
     run_target "$h" "$fixture/tmp-link/shotttl-test"
     check 'outside folder through symlinked parent allowed' "$([ "$RUN_CODE" -eq 0 ] && echo 0 || echo 1)"
+
+    # A symlink outside HOME that leads into Documents, followed by missing
+    # folders (and . / ..). The kernel follows the link, so the path must be
+    # checked the same way before anything is created.
+    mkdir -p "$h/Documents/a" "$fixture/outlinks"
+    ln -s "$h/Documents/a" "$fixture/outlinks/L"
+
+    run_target "$h" "$fixture/outlinks/L/nw/../../newsub" --create-target-if-missing
+    r=0
+    case "$RUN_OUT" in *"refuses to clean"*) ;; *) r=1 ;; esac
+    [ "$RUN_CODE" -eq 1 ] || r=1
+    [ ! -e "$h/Documents/a/nw" ] || r=1
+    [ ! -e "$h/Documents/newsub" ] || r=1
+    check 'outside symlink into Documents plus missing/../.. refused without creating folders' "$r"
+
+    run_target "$h" "$fixture/outlinks/./L/nx/./../../newsub2/" --create-target-if-missing
+    r=0
+    case "$RUN_OUT" in *"refuses to clean"*) ;; *) r=1 ;; esac
+    [ "$RUN_CODE" -eq 1 ] || r=1
+    [ ! -e "$h/Documents/a/nx" ] || r=1
+    [ ! -e "$h/Documents/newsub2" ] || r=1
+    check 'outside symlink with ./ and ../ refused without creating folders' "$r"
+
+    run_target "$h" "$fixture/outlinks/L/new1/new2" --create-target-if-missing
+    r=0
+    case "$RUN_OUT" in *"refuses to clean"*) ;; *) r=1 ;; esac
+    [ "$RUN_CODE" -eq 1 ] || r=1
+    [ ! -e "$h/Documents/a/new1" ] || r=1
+    check 'outside symlink into Documents plus missing folders refused without creating folders' "$r"
+
+    run_target "$h" "$fixture/tmp-link/nq/../created-shots" --create-target-if-missing
+    check 'outside symlinked parent plus missing/.. still created and allowed' "$([ "$RUN_CODE" -eq 0 ] && [ -d "$fixture/private-tmp/created-shots" ] && echo 0 || echo 1)"
 else
     printf 'SKIP symlink checks (symlinks unavailable)\n'
 fi

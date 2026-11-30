@@ -174,12 +174,18 @@ normalize_path() {
     strip_trailing_slashes "$normalized"
 }
 
-# Collapse the "." and ".." components of an absolute PATH as text, without
-# looking at the file system. Anything above the root stays at "/".
-lexical_collapse() {
-    local rest part out
+# Print the physical folder that "mkdir -p PATH" would end at, without creating
+# anything. Existing folders are resolved the way the kernel resolves them
+# (symlinks followed, ".." taken from the physical parent); missing components
+# are treated as the plain folders mkdir will create. Returns 1 if an existing
+# component cannot be resolved.
+resolve_for_create() {
+    local rest part cur
     rest="$1"
-    out=""
+    case "$rest" in
+        /*) cur="" ;;
+        *) cur="$(pwd -P)" || return 1 ;;
+    esac
     while [ -n "$rest" ]; do
         part="${rest%%/*}"
         if [ "$part" = "$rest" ]; then
@@ -189,11 +195,18 @@ lexical_collapse() {
         fi
         case "$part" in
             ""|".") ;;
-            "..") out="${out%/*}" ;;
-            *) out="$out/$part" ;;
+            "..") cur="${cur%/*}" ;;
+            *)
+                if [ -d "$cur/$part" ]; then
+                    cur="$(cd -P "$cur/$part" 2>/dev/null && pwd -P)" || return 1
+                    [ "$cur" = "/" ] && cur=""
+                else
+                    cur="$cur/$part"
+                fi
+                ;;
         esac
     done
-    printf '%s\n' "${out:-/}"
+    printf '%s\n' "${cur:-/}"
 }
 
 # Return 0 if PATH lies lexically below BASE and any component after BASE is a
@@ -750,15 +763,16 @@ refuse_if_unsafe_target "$RAW_TARGET_DIR" "$TARGET_DIR"
 
 if [ ! -d "$TARGET_DIR" ]; then
     if [ "$CREATE_TARGET_IF_MISSING" -eq 1 ]; then
-        # A path with . or .. through a missing folder cannot be resolved yet.
-        # Check it with those components collapsed as text before creating
-        # anything, so a refused path never leaves new folders behind.
-        RAW_EXPANDED_TARGET="$(expand_path "$RAW_TARGET_DIR")"
-        case "/$RAW_EXPANDED_TARGET/" in
-            */./*|*/../*)
-                refuse_if_unsafe_target "$RAW_TARGET_DIR" "$(normalize_path "$(lexical_collapse "$RAW_EXPANDED_TARGET")")"
-                ;;
-        esac
+        # A missing folder (and any . or .. after it) cannot be resolved yet.
+        # Work out where mkdir -p will end up, following existing symlinks
+        # the way the kernel does, and check that before creating anything,
+        # so a refused path never leaves new folders behind.
+        if ! CREATE_TARGET_DIR="$(resolve_for_create "$(expand_path "$RAW_TARGET_DIR")")"; then
+            log "ERROR" "Cannot resolve target directory before creating it: ${RAW_TARGET_DIR}"
+            printf 'Cannot resolve target directory before creating it: %s\n' "$RAW_TARGET_DIR" >&2
+            exit 1
+        fi
+        refuse_if_unsafe_target "$RAW_TARGET_DIR" "$CREATE_TARGET_DIR"
         if mkdir -p "$TARGET_DIR" 2>/dev/null; then
             log "INFO" "Created missing target directory: ${TARGET_DIR}"
         else
