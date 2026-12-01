@@ -218,6 +218,84 @@ function Get-DefaultTargetDir {
     return (Join-Path $userProfile "Pictures\Screenshots")
 }
 
+function Get-KnownFolderPaths {
+    # Real locations of the user's Desktop / Documents / Pictures / Downloads.
+    # They differ from %USERPROFILE%\<name> when OneDrive backs them up
+    # (Known Folder Move, often with a localized folder name) or when the
+    # user moved the folder elsewhere (e.g. D:\Documents).
+    $paths = New-Object System.Collections.Generic.List[string]
+    $pictures = Get-KnownPicturesPath
+    if (-not [string]::IsNullOrWhiteSpace($pictures)) {
+        $paths.Add($pictures) | Out-Null
+    }
+    # DoNotVerify: a folder that does not exist yet could still be created
+    # with -CreateTargetIfMissing, so it must be refused too.
+    $desktop = Get-KnownDesktopPath
+    if (-not [string]::IsNullOrWhiteSpace($desktop)) {
+        $paths.Add($desktop) | Out-Null
+    }
+    foreach ($folder in @([Environment+SpecialFolder]::MyDocuments)) {
+        try {
+            $value = [Environment]::GetFolderPath($folder, [Environment+SpecialFolderOption]::DoNotVerify)
+            if (-not [string]::IsNullOrWhiteSpace($value)) {
+                $paths.Add($value) | Out-Null
+            }
+        }
+        catch {
+            # Missing folder metadata only means fewer extra refusals.
+        }
+    }
+
+    # Downloads has no SpecialFolder value; read the Known Folder entry.
+    $downloadsId = "{374DE290-123F-4565-9164-39C4925E467B}"
+    try {
+        $shellFolders = Get-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" -Name $downloadsId -ErrorAction Stop
+        $value = [string]$shellFolders.$downloadsId
+        if (-not [string]::IsNullOrWhiteSpace($value)) {
+            $paths.Add([Environment]::ExpandEnvironmentVariables($value)) | Out-Null
+        }
+    }
+    catch {
+        # Missing registry value only means fewer extra refusals.
+    }
+
+    return $paths.ToArray()
+}
+
+function Get-KnownPicturesPath {
+    # Real location of the user's Pictures folder ("" when unknown).
+    try {
+        return [string][Environment]::GetFolderPath([Environment+SpecialFolder]::MyPictures, [Environment+SpecialFolderOption]::DoNotVerify)
+    }
+    catch {
+        return ""
+    }
+}
+
+function Get-KnownDesktopPath {
+    # Real location of the user's Desktop folder ("" when unknown).
+    try {
+        return [string][Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop, [Environment+SpecialFolderOption]::DoNotVerify)
+    }
+    catch {
+        return ""
+    }
+}
+
+function Get-OneDriveRoots {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$UserProfile
+    )
+
+    return @(
+        (Join-Path $UserProfile "OneDrive"),
+        $env:OneDrive,
+        $env:OneDriveConsumer,
+        $env:OneDriveCommercial
+    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+}
+
 function Test-UnsafeTargetDir {
     param(
         [Parameter(Mandatory = $true)]
@@ -267,8 +345,24 @@ function Test-UnsafeTargetDir {
         $userProfile = $HOME
     }
 
-    $allowed = Get-AllowedScreenshotDirs -UserProfile $userProfile |
-        ForEach-Object { ConvertTo-NormalizedPath -Path $_ }
+    $knownFolders = @(Get-KnownFolderPaths)
+    $oneDriveRoots = @(Get-OneDriveRoots -UserProfile $userProfile)
+
+    # The Screenshots folder inside the real Pictures / Desktop folders and
+    # inside each OneDrive root stays allowed when those folders were moved
+    # (e.g. OneDrive Known Folder Move).
+    $allowedSources = @(Get-AllowedScreenshotDirs -UserProfile $userProfile)
+    foreach ($realFolder in @((Get-KnownPicturesPath), (Get-KnownDesktopPath))) {
+        if (-not [string]::IsNullOrWhiteSpace($realFolder)) {
+            $allowedSources += (Join-Path $realFolder "Screenshots")
+        }
+    }
+    foreach ($oneDriveRoot in $oneDriveRoots) {
+        $allowedSources += (Join-Path $oneDriveRoot "Pictures\Screenshots")
+        $allowedSources += (Join-Path $oneDriveRoot "Desktop\Screenshots")
+    }
+
+    $allowed = $allowedSources | ForEach-Object { ConvertTo-NormalizedPath -Path $_ }
 
     if ($allowed -contains $normalized) {
         return $false
@@ -282,20 +376,45 @@ function Test-UnsafeTargetDir {
         return $true
     }
 
+    # OneDrive roots are refused as an exact match, like USERPROFILE.
+    foreach ($oneDriveRoot in $oneDriveRoots) {
+        $normalizedOneDrive = ConvertTo-NormalizedPath -Path $oneDriveRoot
+        if (-not [string]::IsNullOrWhiteSpace($normalizedOneDrive) -and $normalized -eq $normalizedOneDrive) {
+            return $true
+        }
+    }
+
     # The well-known shell folders Desktop / Downloads / Documents / Pictures
     # are refused both exactly and for any subfolder (path-prefix), so a
     # mistyped or coerced target like "%USERPROFILE%\Documents\Reports" is
-    # rejected before any deletion happens.
+    # rejected before any deletion happens. Their real locations (Known
+    # Folder API, registry) and their OneDrive counterparts are included.
     $separator = [System.IO.Path]::DirectorySeparatorChar
-    $unsafeSubtrees = @(
+    $subtreeSources = @(
         (Join-Path $userProfile "Desktop"),
         (Join-Path $userProfile "Downloads"),
         (Join-Path $userProfile "Documents"),
         (Join-Path $userProfile "Pictures")
-    ) | ForEach-Object { ConvertTo-NormalizedPath -Path $_ }
+    ) + $knownFolders
+    foreach ($oneDriveRoot in $oneDriveRoots) {
+        foreach ($name in @("Desktop", "Downloads", "Documents", "Pictures")) {
+            $subtreeSources += (Join-Path $oneDriveRoot $name)
+        }
+    }
 
-    foreach ($u in $unsafeSubtrees) {
+    foreach ($source in $subtreeSources) {
+        if ([string]::IsNullOrWhiteSpace($source)) {
+            continue
+        }
+        $u = ConvertTo-NormalizedPath -Path $source
         if ([string]::IsNullOrWhiteSpace($u)) {
+            continue
+        }
+        # Never treat USERPROFILE or a drive root as a subtree: a misreported
+        # folder location must not make every folder under it unreachable.
+        $sourceRoot = [System.IO.Path]::GetPathRoot((Convert-ToFullPath -Path $source))
+        if ($u -eq $normalizedUserProfile -or
+            (-not [string]::IsNullOrWhiteSpace($sourceRoot) -and $u -eq (ConvertTo-NormalizedPath -Path $sourceRoot))) {
             continue
         }
         if ($normalized -eq $u -or $normalized.StartsWith($u + $separator)) {
@@ -346,7 +465,8 @@ function Test-IsSkippableFile {
     if ($Extensions -notcontains $extension) {
         return $true
     }
-    if ($Item.LastWriteTime -ge $Limit) {
+    # $Limit is UTC; compare in UTC so DST changes do not shift file ages.
+    if ($Item.LastWriteTimeUtc -ge $Limit) {
         return $true
     }
     return $false
@@ -363,7 +483,7 @@ function Get-CleanupCandidates {
         [switch]$Recurse
     )
 
-    $limit = (Get-Date).AddMinutes(-1 * $Minutes)
+    $limit = [DateTime]::UtcNow.AddMinutes(-1 * $Minutes)
     $extensions = @(".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
     $results = New-Object System.Collections.Generic.List[System.IO.FileInfo]
 
