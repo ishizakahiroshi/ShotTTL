@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - macOS / Linux: a target reached through a symlink below the home folder is now refused in every case, including the screenshot folders. If `~/Pictures` or `~/.claude` is a symlink, `~/Pictures/Screenshots` and `~/.claude/screenshots` are refused. A scheduled run without `--target` skips a refused folder and uses the next default screenshot folder; if no other default screenshot folder can be used, it exits with code 1 without cleaning. If `~/.claude` is the symlink, pass the real folder it points at with `--target` (outside Desktop / Downloads / Documents / Pictures). If `~/Pictures` is the symlink, the real folder behind it is the real Pictures folder and is refused too, so use a separate screenshot folder. No files are removed when a target is refused.
 - Linux: subfolders of the XDG Pictures and Desktop folders from `~/.config/user-dirs.dirs` (e.g. a localized Pictures folder) are now refused, like subfolders of `~/Pictures` and `~/Desktop`. Only a folder named `Screenshots` directly inside them stays allowed. A localized screenshot folder such as `~/Bilder/Bildschirmfotos` is refused; save screenshots to a `Screenshots` folder or a separate folder and pass it with `--target`.
 
+### Fixed
+- macOS / Linux: a run whose file listing fails (for example the target, or with `--include-subfolders` a subfolder, cannot be read) now stops with exit code 1 and says it could not list the folder, instead of reporting `Candidates: 0` and exit code 0. The whole listing is read before any file is removed, as on Windows, so a listing that stops part of the way removes nothing. The Windows script already stopped this way; new tests cover both (`tests/unix-list-failure.sh`, `tests/windows-list-failure.ps1`).
+
 ## [0.1.0] - 2026-06-09
 
 Initial release. Give your screenshots a TTL.
