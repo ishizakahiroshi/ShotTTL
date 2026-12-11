@@ -582,6 +582,7 @@ move_to_trash() {
 
 cleanup() {
     local target cutoff candidates deleted failed freed would_free find_command file relative base mtime size status reason
+    local listed list_total list_status index
     # TARGET_DIR is the resolved path that passed is_unsafe_target; do not
     # resolve it again here, or the cleaned folder could differ from the
     # checked one.
@@ -603,7 +604,36 @@ cleanup() {
         find_command=(find "$target" -mindepth 1 -maxdepth 1 -type f -print0)
     fi
 
+    # Read the whole listing before acting on any of it, as the Windows script
+    # does. find's exit status is lost in a process substitution, so the
+    # subshell appends it as one last NUL-terminated record. A listing that
+    # failed, or stopped part of the way, must not look like "no candidates".
+    listed=()
     while IFS= read -r -d '' file; do
+        listed+=("$file")
+    done < <("${find_command[@]}"; printf 'find-exit:%s\0' "$?")
+
+    list_total=${#listed[@]}
+    list_status=""
+    if [ "$list_total" -gt 0 ]; then
+        list_total=$((list_total - 1))
+        case "${listed[$list_total]}" in
+            find-exit:*) list_status="${listed[$list_total]#find-exit:}" ;;
+        esac
+    fi
+    if [ "$list_status" != "0" ]; then
+        reason="find exited with status ${list_status:-unknown}"
+        log "ERROR" "Could not list ${target}: ${reason}. Nothing was removed."
+        printf 'ShotTTL could not list %s (%s). Nothing was removed. Check that the folder and its subfolders can be read.\n' "$target" "$reason" >&2
+        return 1
+    fi
+
+    # Index loop instead of "${listed[@]}": with set -u, bash before 4.4
+    # (macOS ships 3.2) treats an empty array expansion as unbound.
+    index=0
+    while [ "$index" -lt "$list_total" ]; do
+        file="${listed[$index]}"
+        index=$((index + 1))
         relative="${file#"$target"/}"
         base="$(basename "$file")"
         case "$relative" in
@@ -672,7 +702,7 @@ cleanup() {
                 say "Failed: $file"
             fi
         fi
-    done < <("${find_command[@]}")
+    done
 
     if [ "$DRY_RUN" -eq 1 ]; then
         log "INFO" "Dry-run completed. Candidates=${candidates}; WouldFree=$(format_bytes "$would_free")"
