@@ -1,0 +1,71 @@
+name: tests
+
+# Runs the regression tests in tests/ on every push to main and every pull
+# request: tests/unix-*.sh with bash on Ubuntu and tests/windows-*.ps1 with
+# PowerShell on Windows. The tests only use synthetic folders under the
+# runner's temp directory. timeout-minutes stops a test that hangs.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    name: unix tests (ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run tests/unix-*.sh
+        run: |
+          status=0
+          for test in tests/unix-*.sh; do
+            echo "::group::$test"
+            if timeout 300 bash "$test"; then
+              echo "$test passed"
+            else
+              echo "::error::$test failed"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
+
+  windows:
+    name: windows tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run tests/windows-*.ps1
+        shell: pwsh
+        run: |
+          $failed = @()
+          $tests = @(Get-ChildItem -Path tests -Filter 'windows-*.ps1' | Sort-Object Name)
+          if (-not $tests.Count) { Write-Host '::error::no tests/windows-*.ps1 found'; exit 1 }
+          foreach ($test in $tests) {
+            Write-Host "::group::$($test.Name)"
+            & pwsh -NoProfile -File $test.FullName
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "::error::$($test.Name) failed (exit $LASTEXITCODE)"
+              $failed += $test.Name
+            } else {
+              Write-Host "$($test.Name) passed"
+            }
+            Write-Host '::endgroup::'
+          }
+          if ($failed.Count) { exit 1 }
