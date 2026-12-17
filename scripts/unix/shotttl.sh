@@ -119,11 +119,24 @@ parse_keep_to_minutes() {
     printf '%s\n' "$minutes"
 }
 
-is_positive_integer() {
+# Print a --retention-minutes value as a plain decimal number when it is a
+# whole number from 1 to 525600; otherwise return 1. Leading zeros are dropped
+# because the value is used in arithmetic later, where bash would read 010 as
+# octal 8 and stop on 08. More than 6 digits is refused before the comparison,
+# as for --keep (issue #4).
+normalize_retention_minutes() {
+    local value
     case "$1" in
         ''|*[!0-9]*) return 1 ;;
-        *) [ "$1" -ge 1 ] && [ "$1" -le 525600 ] ;;
     esac
+    value="${1#"${1%%[!0]*}"}"
+    if [ -z "$value" ] || [ "${#value}" -gt 6 ]; then
+        return 1
+    fi
+    if [ "$value" -lt 1 ] || [ "$value" -gt 525600 ]; then
+        return 1
+    fi
+    printf '%s\n' "$value"
 }
 
 expand_path() {
@@ -761,15 +774,11 @@ while [ "$#" -gt 0 ]; do
             ;;
         --retention-minutes)
             [ "$#" -ge 2 ] || { printf 'Missing value for --retention-minutes\n' >&2; exit 1; }
-            is_positive_integer "$2" || { printf 'Retention must be between 1 and 525600 minutes.\n' >&2; exit 1; }
-            RETENTION_MINUTES="$2"
+            RETENTION_MINUTES="$(normalize_retention_minutes "$2")" || { printf 'Retention must be between 1 and 525600 minutes.\n' >&2; exit 1; }
             shift 2
             ;;
         --retention-minutes=*)
-            _retention_value="${1#--retention-minutes=}"
-            is_positive_integer "$_retention_value" || { printf 'Retention must be between 1 and 525600 minutes.\n' >&2; exit 1; }
-            RETENTION_MINUTES="$_retention_value"
-            unset _retention_value
+            RETENTION_MINUTES="$(normalize_retention_minutes "${1#--retention-minutes=}")" || { printf 'Retention must be between 1 and 525600 minutes.\n' >&2; exit 1; }
             shift
             ;;
         --trash)
