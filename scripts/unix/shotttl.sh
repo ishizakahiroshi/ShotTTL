@@ -95,10 +95,19 @@ parse_keep_to_minutes() {
     amount="${BASH_REMATCH[1]}"
     unit=$(printf '%s' "${BASH_REMATCH[2]}" | tr 'MHD' 'mhd')
 
+    # Drop leading zeros so bash does not read 08h as octal, and refuse more
+    # than 6 digits before any arithmetic: a huge N overflows bash's 64-bit
+    # integers and would slip past the range check below (issue #4).
+    amount="${amount#"${amount%%[!0]*}"}"
+    if [ -z "$amount" ] || [ "${#amount}" -gt 6 ]; then
+        printf 'Retention must be between 1 and 525600 minutes.\n' >&2
+        return 1
+    fi
+
     case "$unit" in
-        m) minutes="$amount" ;;
-        h) minutes=$((amount * 60)) ;;
-        d) minutes=$((amount * 1440)) ;;
+        m) minutes=$((10#$amount)) ;;
+        h) minutes=$((10#$amount * 60)) ;;
+        d) minutes=$((10#$amount * 1440)) ;;
         *) return 1 ;;
     esac
 

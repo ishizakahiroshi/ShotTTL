@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Linux: subfolders of the XDG Pictures and Desktop folders from `~/.config/user-dirs.dirs` (e.g. a localized Pictures folder) are now refused, like subfolders of `~/Pictures` and `~/Desktop`. Only a folder named `Screenshots` directly inside them stays allowed. A localized screenshot folder such as `~/Bilder/Bildschirmfotos` is refused; save screenshots to a `Screenshots` folder or a separate folder and pass it with `--target`.
 
 ### Fixed
+- macOS / Linux: `--keep` now refuses a number with more than 6 digits (after leading zeros) with the range message. Before, a huge value such as `--keep 18446744073709551615m` overflowed bash's integers, slipped past the 1–525600 minute check, and made every screenshot in the target a removal candidate, including ones taken just now. A value with a leading zero such as `--keep 08h` is now read as decimal instead of failing with a bash octal error. New tests: `tests/unix-keep-values.sh` (#4).
 - macOS / Linux: a run whose file listing fails (for example the target, or with `--include-subfolders` a subfolder, cannot be read) now stops with exit code 1 and says it could not list the folder, instead of reporting `Candidates: 0` and exit code 0. The whole listing is read before any file is removed, as on Windows, so a listing that stops part of the way removes nothing. The Windows script already stopped this way; new tests cover both (`tests/unix-list-failure.sh`, `tests/windows-list-failure.ps1`).
 
 ## [0.1.0] - 2026-06-09
