@@ -7,7 +7,7 @@ This guide runs ShotTTL without showing a PowerShell console window by using `ru
 Run a dry-run first:
 
 ```powershell
-.\scripts\windows\shotttl.ps1 -RetentionMinutes 60 -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\shotttl.ps1 -RetentionMinutes 60 -DryRun
 ```
 
 Check the output and the log:
@@ -41,6 +41,8 @@ You can add ShotTTL options after the VBS path:
 ```
 
 7. Save the task.
+
+To run it every hour, open the task's **Properties**, edit the trigger on the **Triggers** tab, and set **Repeat task every** to **1 hour** for a duration of **Indefinitely**.
 
 ## Customize Arguments
 

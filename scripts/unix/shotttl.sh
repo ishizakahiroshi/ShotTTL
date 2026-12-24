@@ -88,7 +88,7 @@ parse_keep_to_minutes() {
     value="$1"
 
     if [[ ! "$value" =~ ^([0-9]+)([mhdMHD])$ ]]; then
-        printf 'Invalid --keep value: %s\n' "$value" >&2
+        printf 'Invalid --keep value: %s. Use a number followed by m, h or d, e.g. 30m, 24h or 7d.\n' "$value" >&2
         return 1
     fi
 
