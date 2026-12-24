@@ -53,4 +53,5 @@ Use `-DeleteMode Delete` only when you intentionally want permanent deletion.
 Notes:
 
 - `run-hidden.vbs` always runs ShotTTL with `-Quiet` and no visible window, so there is no on-screen output even for `-DryRun`. To preview candidates interactively, run `shotttl.ps1` directly with `-DryRun` (see **Before Scheduling** above) and inspect `%APPDATA%\ShotTTL\logs`.
+- When a run ends with an error, `run-hidden.vbs` adds a line to `%APPDATA%\ShotTTL\logs\run-hidden_yyyyMMdd.log`. If Task Scheduler shows a last run result other than `0x0` and `shotttl_yyyyMMdd.log` has no entry for that time, one of the options is probably mistyped; run `shotttl.ps1` directly with the same options to see the message.
 - Inside quoted paths, do not include a trailing backslash (e.g. avoid `"...Screenshots\"`). Windows treats `\"` as an escaped quote, which can fold the next argument into the value. Use `"...Screenshots"` without a trailing slash.
