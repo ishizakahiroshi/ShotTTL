@@ -8,6 +8,8 @@ param(
 # Target checks that need the real entry point of scripts/windows/shotttl.ps1:
 # - a parent of the user profile must not sweep Documents etc. as subfolders
 # - folder names are compared character by character, not by language rules
+# - when Documents etc. is a junction or symbolic link, the folder behind the
+#   link is refused like Documents itself
 # Every run is a dry-run in a child process with APPDATA and USERPROFILE
 # inside a temp fixture. Only synthetic images are listed; nothing is removed.
 $ErrorActionPreference='Stop'
@@ -15,8 +17,16 @@ $fixture=Join-Path ([IO.Path]::GetTempPath()) ('shotttl-target-scope-'+[guid]::N
 $appData=Join-Path $fixture 'appdata';$users=Join-Path $fixture 'Users';$profileDir=Join-Path $users 'me'
 $bizRoot=Join-Path $fixture 'work';$oneDriveBiz=Join-Path $bizRoot 'OneDrive - Example'
 $null=New-Item -ItemType Directory -Force -Path $appData,$profileDir
-$checks=0;$failures=0
+$checks=0;$failures=0;$links=New-Object System.Collections.Generic.List[string]
 
+function New-Link([string]$Path,[string]$Target,[string]$Type='Junction'){
+    # New-Item on Windows PowerShell 5.1 wants the destination to exist.
+    $full=[IO.Path]::GetFullPath([IO.Path]::Combine((Split-Path -Parent $Path),$Target))
+    $null=[IO.Directory]::CreateDirectory($full)
+    $null=[IO.Directory]::CreateDirectory((Split-Path -Parent $Path))
+    $null=New-Item -ItemType $Type -Path $Path -Target $Target -ErrorAction Stop
+    $links.Add($Path)
+}
 function Check([string]$Name,[bool]$Condition){
     if($Condition){$script:checks++;Write-Host "PASS $Name"}
     else{$script:failures++;Write-Host "FAIL $Name"}
@@ -27,10 +37,10 @@ function New-OldImage([string]$Folder){
     [IO.File]::WriteAllText($path,'synthetic image')
     [IO.File]::SetLastWriteTimeUtc($path,[datetime]::UtcNow.AddDays(-7))
 }
-function Invoke-DryRun([string]$Target,[string[]]$Extra=@()){
+function Invoke-DryRun([string]$Target,[string[]]$Extra=@(),[string]$UserProfile=$profileDir){
     $names='APPDATA','USERPROFILE','OneDrive','OneDriveConsumer','OneDriveCommercial'
     $saved=@{};foreach($n in $names){$saved[$n]=[Environment]::GetEnvironmentVariable($n)}
-    $env:APPDATA=$appData;$env:USERPROFILE=$profileDir
+    $env:APPDATA=$appData;$env:USERPROFILE=$UserProfile
     $env:OneDrive=$null;$env:OneDriveConsumer=$null;$env:OneDriveCommercial=$oneDriveBiz
     try{
         $out=& $Shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $SourcePath -TargetDir $Target -RetentionMinutes 60 -DryRun @Extra 2>&1|Out-String
@@ -63,7 +73,74 @@ try{
     Check 'Documents subfolder starting with a combining character refused' (Invoke-DryRun $accent).Refused
     $hyphen=Join-Path $profileDir ('Pictures\Screen'+[char]0x00AD+'shots');New-OldImage $hyphen
     Check 'Pictures subfolder that only looks like Screenshots refused' (Invoke-DryRun $hyphen).Refused
+
+    # --- user folders that are junctions or symbolic links -------------------
+    $linked=Join-Path $fixture 'linked\me';$disk=Join-Path $fixture 'disk'
+    New-Link (Join-Path $linked 'Documents') (Join-Path $disk 'docs')
+    New-Link (Join-Path $disk 'hop') (Join-Path $disk 'pics')
+    New-Link (Join-Path $linked 'Pictures') (Join-Path $disk 'hop')
+    New-Link (Join-Path $linked 'OneDrive') (Join-Path $disk 'cloud')
+    New-OldImage (Join-Path $disk 'docs');New-OldImage (Join-Path $disk 'docs\Reports')
+    New-OldImage (Join-Path $disk 'pics');New-OldImage (Join-Path $disk 'pics\Screenshots')
+    New-OldImage (Join-Path $disk 'cloud');New-OldImage (Join-Path $disk 'cloud\Documents')
+    New-OldImage (Join-Path $disk 'docs-shots')
+    Check 'folder behind a Documents junction refused' (Invoke-DryRun (Join-Path $disk 'docs') @() $linked).Refused
+    Check 'subfolder behind a Documents junction refused' (Invoke-DryRun (Join-Path $disk 'docs\Reports') @() $linked).Refused
+    Check 'folder above a junction destination refused with -IncludeSubfolders' (Invoke-DryRun $disk @('-IncludeSubfolders') $linked).Refused
+    Check 'folder behind two Pictures junctions refused' (Invoke-DryRun (Join-Path $disk 'pics') @() $linked).Refused
+    Check 'folder behind a OneDrive junction refused' (Invoke-DryRun (Join-Path $disk 'cloud') @() $linked).Refused
+    Check 'Documents behind a OneDrive junction refused' (Invoke-DryRun (Join-Path $disk 'cloud\Documents') @() $linked).Refused
+    $r=Invoke-DryRun (Join-Path $disk 'pics\Screenshots') @() $linked
+    Check 'Screenshots behind a Pictures junction still allowed' ($r.Code -eq 0 -and $r.Out -match 'Candidates: 1')
+    $r=Invoke-DryRun (Join-Path $disk 'docs-shots') @() $linked
+    Check 'folder next to a junction destination still allowed' ($r.Code -eq 0 -and $r.Out -match 'Candidates: 1')
+    $r=Invoke-DryRun $disk @() $linked
+    Check 'folder above a junction destination still allowed without -IncludeSubfolders' ($r.Code -eq 0 -and $r.Out -match 'Candidates: 0')
+
+    # The profile itself is a junction.
+    $profileLink=Join-Path $fixture 'profile-link';$realProfile=Join-Path $disk 'real-profile'
+    New-Link $profileLink $realProfile
+    New-OldImage $realProfile;New-OldImage (Join-Path $realProfile 'Documents');New-OldImage (Join-Path $realProfile 'shots')
+    Check 'folder behind a profile junction refused' (Invoke-DryRun $realProfile @() $profileLink).Refused
+    Check 'Documents behind a profile junction refused' (Invoke-DryRun (Join-Path $realProfile 'Documents') @() $profileLink).Refused
+    $r=Invoke-DryRun (Join-Path $realProfile 'shots') @() $profileLink
+    Check 'other folder behind a profile junction still allowed' ($r.Code -eq 0 -and $r.Out -match 'Candidates: 1')
+
+    # A Pictures junction into Documents must not open Documents.
+    $nested=Join-Path $fixture 'nested\me'
+    New-Link (Join-Path $nested 'Pictures') (Join-Path $nested 'Documents\pics')
+    New-OldImage (Join-Path $nested 'Documents\pics\Screenshots')
+    Check 'Screenshots behind a junction into Documents still refused' (Invoke-DryRun (Join-Path $nested 'Documents\pics\Screenshots') @() $nested).Refused
+
+    # Documents joined to the whole profile must not close every folder in it,
+    # but Documents joined to a OneDrive folder closes its subfolders.
+    $whole=Join-Path $fixture 'whole\me';$drive=Join-Path $whole 'OneDrive'
+    New-Link (Join-Path $whole 'Downloads') $whole
+    New-Link (Join-Path $whole 'Documents') $drive
+    New-OldImage (Join-Path $whole 'shots');New-OldImage (Join-Path $drive 'Reports')
+    $r=Invoke-DryRun (Join-Path $whole 'shots') @() $whole
+    Check 'folder in a profile that Downloads points at still allowed' ($r.Code -eq 0 -and $r.Out -match 'Candidates: 1')
+    Check 'subfolder of a OneDrive folder that Documents points at refused' (Invoke-DryRun (Join-Path $drive 'Reports') @() $whole).Refused
+
+    # Links that lead nowhere: a missing destination and two links in a circle.
+    $broken=Join-Path $fixture 'broken\me';$gone=Join-Path $disk 'gone';$circle=Join-Path $disk 'circle'
+    New-Link (Join-Path $broken 'Documents') $gone
+    [IO.Directory]::Delete($gone)
+    New-Link (Join-Path $broken 'Downloads') $circle
+    [IO.Directory]::Delete($circle)
+    New-Link $circle (Join-Path $broken 'Downloads')
+    Check 'missing folder behind a Documents junction refused' (Invoke-DryRun $gone @('-CreateTargetIfMissing') $broken).Refused
+    $r=Invoke-DryRun (Join-Path $disk 'docs-shots') @() $broken
+    Check 'junctions in a circle do not stop a run' ($r.Code -eq 0 -and $r.Out -match 'Candidates: 1')
+
+    # Symbolic links need a privilege that a normal account may not have.
+    $symbolic=Join-Path $fixture 'symbolic\me'
+    $canLink=$true
+    try{New-Link (Join-Path $symbolic 'Documents') '..\..\disk\docs' 'SymbolicLink'}catch{$canLink=$false;Write-Host "SKIP symbolic link check: $($_.Exception.Message)"}
+    if($canLink){Check 'folder behind a relative Documents symbolic link refused' (Invoke-DryRun (Join-Path $disk 'docs') @() $symbolic).Refused}
 }finally{
+    # Remove the links themselves first, so that nothing is deleted through them.
+    foreach($link in $links){if([IO.Directory]::Exists($link) -or (Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue)){[IO.Directory]::Delete($link,$false)}}
     Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host "RESULT: $checks passed, $failures failed"

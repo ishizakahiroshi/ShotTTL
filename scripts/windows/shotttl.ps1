@@ -309,6 +309,160 @@ function Test-SameOrInsidePath {
         $Path.StartsWith($Parent + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::Ordinal))
 }
 
+function Get-LinkDestination {
+    # Destination of a junction / symbolic link as an absolute path. "" when
+    # Path is missing or is not a link.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) {
+            return ""
+        }
+        # Target is a list on Windows PowerShell 5.1 and a string on 7. It is
+        # empty for reparse points that are not links (e.g. OneDrive folders).
+        $destination = [string](@($item.Target) | Select-Object -First 1)
+    }
+    catch {
+        return ""
+    }
+    if ([string]::IsNullOrWhiteSpace($destination)) {
+        return ""
+    }
+
+    if ($destination -match '^Volume\{') {
+        # PowerShell shows a volume without a drive letter in this form.
+        return ('\\?\' + $destination)
+    }
+    if ($destination -match '^\\[^\\]') {
+        # "\folder" is relative to the drive that holds the link.
+        return ([System.IO.Path]::GetPathRoot($Path).TrimEnd('\') + $destination)
+    }
+    return [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($Path), $destination)
+}
+
+function Resolve-LinkedPath {
+    # Real location of Path when a junction / symbolic link is anywhere in it.
+    # "" when there is no link, or when the links do not lead to a local drive
+    # (network targets are refused anyway) or run in a circle.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    $current = Convert-ToFullPath -Path $Path
+    $followed = $false
+    # 63 is the number of links Windows itself follows in one path.
+    for ($hop = 0; $hop -le 63; $hop++) {
+        if ($current -notmatch '^[A-Za-z]:\\') {
+            return ""
+        }
+        $cursor = [System.IO.Path]::GetPathRoot($current)
+        $parts = @($current.Substring($cursor.Length).Split('\') | Where-Object { $_ -ne "" })
+        $next = ""
+        for ($i = 0; $i -lt $parts.Count; $i++) {
+            $cursor = [System.IO.Path]::Combine($cursor, $parts[$i])
+            $next = Get-LinkDestination -Path $cursor
+            if ($next -ne "") {
+                for ($j = $i + 1; $j -lt $parts.Count; $j++) {
+                    $next = [System.IO.Path]::Combine($next, $parts[$j])
+                }
+                break
+            }
+        }
+        if ($next -eq "") {
+            if ($followed) {
+                return $current
+            }
+            return ""
+        }
+        if ($next -notmatch '^[A-Za-z]:\\') {
+            # \\server\share or \\?\Volume{...}
+            return ""
+        }
+        $current = [System.IO.Path]::GetFullPath($next)
+        $followed = $true
+    }
+
+    return ""
+}
+
+function Test-BehindLinkedFolder {
+    # A refused folder can itself be a junction / symbolic link (e.g. Documents
+    # moved with "mklink /J"). A target given by its real location has no link
+    # in its path, so compare it with the folders behind those links as well.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Normalized,
+
+        [Parameter(Mandatory = $true)]
+        [string]$UserProfile,
+
+        [string[]]$OneDriveRoots,
+
+        [string[]]$SubtreeSources,
+
+        [string[]]$AllowedSources,
+
+        [switch]$IncludeSubfolders
+    )
+
+    # Screenshots directly inside the real Pictures / Desktop folder stays
+    # allowed. Only its parent is resolved: a Screenshots folder that is a link
+    # must not allow the folder it points at.
+    foreach ($source in $AllowedSources) {
+        $parent = Resolve-LinkedPath -Path ([System.IO.Path]::GetDirectoryName($source))
+        if ($parent -ne "" -and
+            [string]::Equals($Normalized, (ConvertTo-NormalizedPath -Path (Join-Path $parent ([System.IO.Path]::GetFileName($source)))), [System.StringComparison]::Ordinal)) {
+            return $false
+        }
+    }
+
+    # Like the paths as written: the profile and OneDrive roots only as an
+    # exact match, Desktop / Downloads / Documents / Pictures with subfolders.
+    foreach ($source in (@($UserProfile) + $OneDriveRoots)) {
+        $real = Resolve-LinkedPath -Path $source
+        if ($real -eq "") {
+            continue
+        }
+        $u = ConvertTo-NormalizedPath -Path $real
+        if ([string]::Equals($Normalized, $u, [System.StringComparison]::Ordinal) -or
+            ($IncludeSubfolders -and (Test-SameOrInsidePath -Path $u -Parent $Normalized))) {
+            return $true
+        }
+    }
+
+    # As in the caller: the profile or a drive root is never a subtree.
+    $neverSubtree = @((ConvertTo-NormalizedPath -Path $UserProfile))
+    $realProfile = Resolve-LinkedPath -Path $UserProfile
+    if ($realProfile -ne "") {
+        $neverSubtree += (ConvertTo-NormalizedPath -Path $realProfile)
+    }
+
+    foreach ($source in $SubtreeSources) {
+        if ([string]::IsNullOrWhiteSpace($source)) {
+            continue
+        }
+        $real = Resolve-LinkedPath -Path $source
+        if ($real -eq "") {
+            continue
+        }
+        $u = ConvertTo-NormalizedPath -Path $real
+        if ($neverSubtree -ccontains $u -or $u -eq (ConvertTo-NormalizedPath -Path ([System.IO.Path]::GetPathRoot($real)))) {
+            continue
+        }
+        if ((Test-SameOrInsidePath -Path $Normalized -Parent $u) -or
+            ($IncludeSubfolders -and (Test-SameOrInsidePath -Path $u -Parent $Normalized))) {
+            return $true
+        }
+    }
+
+    return $false
+}
+
 function Test-UnsafeTargetDir {
     param(
         [Parameter(Mandatory = $true)]
@@ -447,7 +601,7 @@ function Test-UnsafeTargetDir {
         }
     }
 
-    return $false
+    return (Test-BehindLinkedFolder -Normalized $normalized -UserProfile $userProfile -OneDriveRoots $oneDriveRoots -SubtreeSources $subtreeSources -AllowedSources $allowedSources -IncludeSubfolders:$IncludeSubfolders)
 }
 
 function Format-Bytes {
