@@ -577,7 +577,7 @@ unique_trash_path() {
 }
 
 move_to_trash() {
-    local file os_name trash_dir destination status
+    local file os_name trash_dir destination log_file status
     file="$1"
     os_name="$(uname -s 2>/dev/null || printf 'Unknown')"
 
@@ -609,28 +609,38 @@ move_to_trash() {
     # is not flooded; diagnostic detail is preserved.
     log_file="${LOG_DIR}/shotttl_$(date +%Y%m%d).log"
     mkdir -p "$LOG_DIR" 2>/dev/null || true
+    # When the log cannot be written, the redirection itself would fail and
+    # keep the trash command from running at all.
+    if ! { : >>"$log_file"; } 2>/dev/null; then
+        log_file=/dev/null
+    fi
+    status="$TRASH_BACKEND_NOT_FOUND"
 
     if command -v gio >/dev/null 2>&1; then
         [ -e "$file" ] || return 0
         gio trash "$file" 2>>"$log_file" && return 0
+        status=$?
     fi
 
     if command -v trash-put >/dev/null 2>&1; then
         [ -e "$file" ] || return 0
         trash-put "$file" 2>>"$log_file" && return 0
+        status=$?
     fi
 
     if command -v kioclient5 >/dev/null 2>&1; then
         [ -e "$file" ] || return 0
         kioclient5 move "$file" trash:/ 2>>"$log_file" && return 0
+        status=$?
     fi
 
     if command -v kioclient >/dev/null 2>&1; then
         [ -e "$file" ] || return 0
         kioclient move "$file" trash:/ 2>>"$log_file" && return 0
+        status=$?
     fi
 
-    return "$TRASH_BACKEND_NOT_FOUND"
+    return "$status"
 }
 
 cleanup() {
