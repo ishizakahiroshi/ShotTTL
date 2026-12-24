@@ -316,6 +316,29 @@ EOF
     return 1
 }
 
+# Return 0 if DIR is a parent, at any depth, of an existing directory in the
+# newline-separated LIST. Entries are resolved first, so an entry that is a
+# symlink counts at its real location.
+holds_dir_from() {
+    local dir list entry
+    dir="$1"
+    list="$2"
+    [ -d "$dir" ] || return 1
+    while IFS= read -r entry; do
+        [ -n "$entry" ] && [ -d "$entry" ] || continue
+        entry="$(cd -P "$entry" 2>/dev/null && pwd -P)" || continue
+        while [ -n "$entry" ] && [ "$entry" != "/" ] && [ "$entry" != "." ]; do
+            entry="$(dirname "$entry")"
+            if [ "$dir" -ef "$entry" ]; then
+                return 0
+            fi
+        done
+    done <<EOF
+$list
+EOF
+    return 1
+}
+
 # Usage: is_unsafe_target RAW [RESOLVED]
 # RAW is the path as given (before symlinks are resolved); RESOLVED is the
 # physical path that will actually be cleaned. When RESOLVED is omitted it is
@@ -450,6 +473,14 @@ $xdg"
         esac
         ancestor="$(dirname "$ancestor")"
     done
+
+    # With subfolders included, a folder above any refused folder (e.g. the
+    # parent of HOME) would sweep that refused folder too.
+    if [ "$INCLUDE_SUBFOLDERS" -eq 1 ] && holds_dir_from "$target" "$exact_dirs
+$tree_dirs
+$shot_parent_dirs"; then
+        return 0
+    fi
 
     return 1
 }

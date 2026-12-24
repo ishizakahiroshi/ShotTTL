@@ -296,10 +296,25 @@ function Get-OneDriveRoots {
     ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
 }
 
+function Test-SameOrInsidePath {
+    # Both paths must come from ConvertTo-NormalizedPath. Compare character by
+    # character: language-aware comparison ignores some characters (e.g. a soft
+    # hyphen) and joins a combining character to the separator before it.
+    param(
+        [string]$Path,
+        [string]$Parent
+    )
+
+    return ([string]::Equals($Path, $Parent, [System.StringComparison]::Ordinal) -or
+        $Path.StartsWith($Parent + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::Ordinal))
+}
+
 function Test-UnsafeTargetDir {
     param(
         [Parameter(Mandatory = $true)]
-        [string]$Path
+        [string]$Path,
+
+        [switch]$IncludeSubfolders
     )
 
     if ([string]::IsNullOrWhiteSpace($Path)) {
@@ -362,17 +377,22 @@ function Test-UnsafeTargetDir {
         $allowedSources += (Join-Path $oneDriveRoot "Desktop\Screenshots")
     }
 
-    $allowed = $allowedSources | ForEach-Object { ConvertTo-NormalizedPath -Path $_ }
-
-    if ($allowed -contains $normalized) {
-        return $false
+    foreach ($allowedSource in $allowedSources) {
+        if ([string]::Equals($normalized, (ConvertTo-NormalizedPath -Path $allowedSource), [System.StringComparison]::Ordinal)) {
+            return $false
+        }
     }
 
     # USERPROFILE itself is refused only as an exact match. AppData / Temp /
     # other tooling under %USERPROFILE% must remain reachable as user-supplied
     # targets (the Help example uses %TEMP%\shotttl-test).
+    # With subfolders included, a folder above any refused folder (e.g.
+    # the parent of USERPROFILE) would sweep that refused folder too.
     $normalizedUserProfile = ConvertTo-NormalizedPath -Path $userProfile
     if (-not [string]::IsNullOrWhiteSpace($normalizedUserProfile) -and $normalized -eq $normalizedUserProfile) {
+        return $true
+    }
+    if ($IncludeSubfolders -and (Test-SameOrInsidePath -Path $normalizedUserProfile -Parent $normalized)) {
         return $true
     }
 
@@ -382,6 +402,9 @@ function Test-UnsafeTargetDir {
         if (-not [string]::IsNullOrWhiteSpace($normalizedOneDrive) -and $normalized -eq $normalizedOneDrive) {
             return $true
         }
+        if ($IncludeSubfolders -and (Test-SameOrInsidePath -Path $normalizedOneDrive -Parent $normalized)) {
+            return $true
+        }
     }
 
     # The well-known shell folders Desktop / Downloads / Documents / Pictures
@@ -389,7 +412,6 @@ function Test-UnsafeTargetDir {
     # mistyped or coerced target like "%USERPROFILE%\Documents\Reports" is
     # rejected before any deletion happens. Their real locations (Known
     # Folder API, registry) and their OneDrive counterparts are included.
-    $separator = [System.IO.Path]::DirectorySeparatorChar
     $subtreeSources = @(
         (Join-Path $userProfile "Desktop"),
         (Join-Path $userProfile "Downloads"),
@@ -417,7 +439,10 @@ function Test-UnsafeTargetDir {
             (-not [string]::IsNullOrWhiteSpace($sourceRoot) -and $u -eq (ConvertTo-NormalizedPath -Path $sourceRoot))) {
             continue
         }
-        if ($normalized -eq $u -or $normalized.StartsWith($u + $separator)) {
+        if ($normalized -eq $u -or (Test-SameOrInsidePath -Path $normalized -Parent $u)) {
+            return $true
+        }
+        if ($IncludeSubfolders -and (Test-SameOrInsidePath -Path $u -Parent $normalized)) {
             return $true
         }
     }
@@ -662,7 +687,7 @@ try {
 
     $TargetDir = Convert-ToFullPath -Path $TargetDir
 
-    if (Test-UnsafeTargetDir -Path $TargetDir) {
+    if (Test-UnsafeTargetDir -Path $TargetDir -IncludeSubfolders:$IncludeSubfolders) {
         Write-Log ("Refusing unsafe target directory: {0}" -f $TargetDir) "ERROR"
         Write-StderrLine ("ShotTTL refuses to clean this broad or unsafe target: {0}" -f $TargetDir)
         exit 1

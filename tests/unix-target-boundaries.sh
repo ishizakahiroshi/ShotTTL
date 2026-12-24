@@ -345,6 +345,43 @@ if [ "$link_ok" -eq 0 ]; then
     check 'missing real Screenshots behind symlinked XDG Pictures refused without creating it' "$r"
 fi
 
+# --- a parent folder must not sweep refused folders as subfolders ---------
+# The folder above HOME is outside HOME, so it is allowed by itself; with
+# --include-subfolders the run would reach ~/Documents and the others.
+hp="$(new_home above/me)"
+old_png "$hp/Documents/deep"
+expect_refused_with_subfolders() {
+    run_target "$1" "$2" --include-subfolders
+    case "$RUN_OUT" in *"Would remove"*) return 1 ;; esac
+    case "$RUN_OUT" in *"refuses to clean"*) [ "$RUN_CODE" -eq 1 ] ;; *) false ;; esac
+}
+expect_refused_with_subfolders "$hp" "$fixture/above"; check 'folder above home refused with --include-subfolders' $?
+expect_refused_with_subfolders "$hp" "$fixture"; check 'folder two levels above home refused with --include-subfolders' $?
+run_target "$hp" "$fixture/above"
+r=0
+[ "$RUN_CODE" -eq 0 ] || r=1
+case "$RUN_OUT" in *"Would remove"*) r=1 ;; esac
+check 'folder above home without --include-subfolders still allowed' "$r"
+
+mkdir -p "$hp/media/Bilder" "$hp/media-shots/sub" "$hp/.config"
+old_png "$hp/media/Bilder"
+old_png "$hp/media-shots/sub"
+printf 'XDG_PICTURES_DIR="$HOME/media/Bilder"\n' > "$hp/.config/user-dirs.dirs"
+expect_refused_with_subfolders "$hp" "$hp/media"; check 'folder holding the XDG Pictures folder refused with --include-subfolders' $?
+run_target "$hp" "$hp/media-shots" --include-subfolders
+r=0
+[ "$RUN_CODE" -eq 0 ] || r=1
+case "$RUN_OUT" in *"Would remove: $hp/media-shots/sub/old.png"*) ;; *) r=1 ;; esac
+check 'folder without refused folders inside still allowed with --include-subfolders' "$r"
+
+if [ "$link_ok" -eq 0 ]; then
+    hd="$(new_home docs-link-home)"
+    rm -rf "$hd/Documents"
+    old_png "$fixture/data-disk/docs"
+    ln -s "$fixture/data-disk/docs" "$hd/Documents"
+    expect_refused_with_subfolders "$hd" "$fixture/data-disk"; check 'folder holding the real Documents behind a symlink refused with --include-subfolders' $?
+fi
+
 # --- U1-B6: glob characters in the target name ----------------------------
 # The target path must be matched literally, not as a find -path pattern.
 bracket="$fixture/outside/Shots [2026]"
