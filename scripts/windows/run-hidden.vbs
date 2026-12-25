@@ -44,6 +44,11 @@ command = Quote(powerShellExe) & " " & arguments
 ' Window style 0 keeps the PowerShell window hidden.
 ' bWaitOnReturn = True so that the PowerShell exit code propagates to Task Scheduler.
 exitCode = shell.Run(command, 0, True)
+If exitCode <> 0 Then
+    ' A mistyped option stops PowerShell before shotttl.ps1 can write its own
+    ' log, and the window is hidden, so leave a trace here.
+    LogStartupError "shotttl.ps1 exited with code " & exitCode & ". If shotttl_yyyymmdd.log has no entry for this run, check the options after run-hidden.vbs."
+End If
 WScript.Quit exitCode
 
 ' Quote a single argument following the rules CommandLineToArgvW expects:
@@ -91,18 +96,21 @@ Function JoinArguments(values)
 
     result = ""
     For Each value In values
-        If Len(result) > 0 Then
-            result = result & " "
+        ' -Quiet is always added above; PowerShell refuses the same option twice.
+        If LCase(CStr(value)) <> "-quiet" Then
+            If Len(result) > 0 Then
+                result = result & " "
+            End If
+            result = result & Quote(CStr(value))
         End If
-        result = result & Quote(CStr(value))
     Next
 
     JoinArguments = result
 End Function
 
 ' Append a one-line ERROR record to %APPDATA%\ShotTTL\logs\run-hidden_yyyymmdd.log
-' so launch-time failures (missing shotttl.ps1, etc.) are visible even without
-' a console.
+' so failures that shotttl.ps1 cannot log itself (missing script, mistyped
+' option, etc.) are visible even without a console.
 Sub LogStartupError(message)
     Dim appData, logDir, logFile, stream, stamp
 

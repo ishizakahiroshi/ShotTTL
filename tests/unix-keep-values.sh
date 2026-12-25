@@ -111,6 +111,12 @@ expect_range_refused 366d; check '--keep 366d refused' $?
 run_args --keep=18446744073709551615m; was_range_refused; check '--keep=18446744073709551615m refused' $?
 expect_minutes 10 --keep 010m; check '--keep 010m is used as 10 minutes, not octal 8' $?
 
+# A number without a unit is refused with a message that shows the form.
+run_keep 24
+r=1
+case "$RUN_OUT" in *"Invalid --keep value: 24."*"24h"*) [ "$RUN_CODE" -eq 1 ] && r=0 ;; esac
+check '--keep 24 (no unit) refused with an example of the form' "$r"
+
 # --retention-minutes: the same base-10 reading and limits as --keep.
 expect_minutes 8 --retention-minutes 08; check '--retention-minutes 08 is used as 8 minutes, not a bash octal error' $?
 expect_minutes 10 --retention-minutes 010; check '--retention-minutes 010 is used as 10 minutes, not octal 8' $?

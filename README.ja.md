@@ -72,6 +72,12 @@ flowchart LR
 .\scripts\windows\shotttl.ps1 -RetentionMinutes 60 -DryRun
 ```
 
+「このシステムではスクリプトの実行が無効になっている」と表示された場合（Windows の初期設定です）は、次のように起動します。設定が変わるのは、この 1 回の実行だけです。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\shotttl.ps1 -RetentionMinutes 60 -DryRun
+```
+
 実際に整理します。デフォルトはゴミ箱への移動です。
 
 ```powershell
@@ -191,10 +197,11 @@ ShotTTL は削除系ツールなので、安全側に倒しています。
 - デフォルトは Trash モードです。
 - 完全削除は `-DeleteMode Delete` または `--delete` 指定時だけです。
 - 実行前に dry-run で対象を確認できます。
-- ホームフォルダ、Desktop、Downloads、Documents、Pictures など広すぎるフォルダは拒否します。これらの**直下のサブフォルダ**（例: `Documents\Reports`）も同様に拒否します。例外は上記の `-TargetDir` / `--target` で列挙したスクリーンショット専用フォルダのみです。
-- Windows では、Desktop・Documents・Pictures・Downloads の実際の場所（OneDrive でバックアップしている場合や、別のドライブへ移した場合）も拒否します。OneDrive フォルダの中の同じ 4 つのフォルダと、OneDrive フォルダそのものも拒否します。実際の Pictures と Desktop の中の `Screenshots` フォルダと、各 OneDrive フォルダの中の `Pictures\Screenshots`・`Desktop\Screenshots` は許可したままです。
+- ホームフォルダ、Desktop、Downloads、Documents、Pictures など広すぎるフォルダは拒否します。これらの**直下のサブフォルダ**（例: `Documents\Reports`）も同様に拒否します。例外は、下の「[オプション](#オプション)」の `-TargetDir` / `--target` に挙げたスクリーンショット専用フォルダのみです。
+- `-IncludeSubfolders` / `--include-subfolders` を付けたときは、これらの拒否するフォルダを中に含むフォルダ（例: `C:\Users` や `/home`）も拒否します。サブフォルダとして、そこまで掃除が届くためです。
+- Windows では、Desktop・Documents・Pictures・Downloads の実際の場所（OneDrive でバックアップしている場合や、別のドライブへ移した場合）も拒否します。OneDrive フォルダの中の同じ 4 つのフォルダと、OneDrive フォルダそのものも拒否します。これらのフォルダやホームフォルダが junction やシンボリックリンクの場合は、リンク先のフォルダも同じように拒否します。実際の Pictures と Desktop の中の `Screenshots` フォルダと、各 OneDrive フォルダの中の `Pictures\Screenshots`・`Desktop\Screenshots` は許可したままです。
 - macOS / Linux では、これらのフォルダを実体（同じフォルダかどうか）でも比べます。大文字小文字を区別しないディスクで `~/documents` のように書いた場合も拒否します。`~/.config/user-dirs.dirs` の XDG ユーザーフォルダ（例: 言語ごとの名前のピクチャやドキュメント）も、その下のサブフォルダも拒否します。`~/Pictures` や `~/Desktop` と同じく、例外は XDG のピクチャまたはデスクトップの直下にある、名前がちょうど `Screenshots` のフォルダだけです（例: `~/ピクチャ/Screenshots`）。言語ごとの名前のスクリーンショット用フォルダ（例: `~/Bilder/Bildschirmfotos`）は拒否するので、そこを対象にした定時実行は何も消さずに終了コード 1 で終わります。その場合は、そこの `Screenshots` フォルダか、`~/screenshots` のような別のフォルダにスクリーンショットを保存し、そのフォルダを `--target` に指定してください。このファイルは文字列として読むだけで、実行はしません。
-- target に Reparse Point / symlink を指定された場合は拒否します。Unix ではホームフォルダより下のパス途中の中間 symlink（例: `~/Pictures` 自体が symlink）も拒否し、許可・拒否判定のすり抜けを防ぎます。スクリーンショット用のフォルダも例外ではありません。`~/Pictures` や `~/.claude` が symlink（データ用のドライブへのリンクや、dotfiles 管理の道具が作ったリンクなど）の場合、`~/Pictures/Screenshots` や `~/.claude/screenshots` も拒否します。`--target` を付けない定時実行は、拒否したフォルダを飛ばして次の既定のスクリーンショットフォルダを使い、使える既定のフォルダがほかに無いときは掃除せずに終了コード 1 で終わります。`~/.claude` が symlink の場合は、リンク先の実際のフォルダを `--target` に指定できます（デスクトップ・ダウンロード・ドキュメント・ピクチャの中でないこと）。`~/Pictures` が symlink の場合は、リンク先の実際のフォルダが本物のピクチャフォルダなので、その中の Screenshots も拒否します。`~/screenshots` のような別のフォルダにスクリーンショットを保存し、そのフォルダを `--target` に指定してください。Windows では `-IncludeSubfolders` 時に reparse point ディレクトリ（junction / ディレクトリ symlink）へ降りません。
+- target に Reparse Point / symlink を指定された場合は拒否します。Windows では、パスの途中に junction やシンボリックリンクがある場合も拒否します。Unix ではホームフォルダより下のパス途中の中間 symlink（例: `~/Pictures` 自体が symlink）も拒否し、許可・拒否判定のすり抜けを防ぎます。スクリーンショット用のフォルダも例外ではありません。`~/Pictures` や `~/.claude` が symlink（データ用のドライブへのリンクや、dotfiles 管理の道具が作ったリンクなど）の場合、`~/Pictures/Screenshots` や `~/.claude/screenshots` も拒否します。`--target` を付けない定時実行は、拒否したフォルダを飛ばして次の既定のスクリーンショットフォルダを使い、使える既定のフォルダがほかに無いときは掃除せずに終了コード 1 で終わります。`~/.claude` が symlink の場合は、リンク先の実際のフォルダを `--target` に指定できます（デスクトップ・ダウンロード・ドキュメント・ピクチャの中でないこと）。`~/Pictures` が symlink の場合は、リンク先の実際のフォルダが本物のピクチャフォルダなので、その中の Screenshots も拒否します。`~/screenshots` のような別のフォルダにスクリーンショットを保存し、そのフォルダを `--target` に指定してください。Windows では `-IncludeSubfolders` 時に reparse point ディレクトリ（junction / ディレクトリ symlink）へ降りません。
 - Windows では Hidden/System ファイルをスキップします。
 - macOS / Linux ではドットファイルと隠しディレクトリ配下をスキップします。
 - サブフォルダは明示指定時だけ対象にします。
@@ -212,7 +219,7 @@ ShotTTL は削除系ツールなので、安全側に倒しています。
   -DeleteMode Trash
 ```
 
-- `-TargetDir`: 整理対象のスクリーンショットフォルダ。省略時は次の順で自動検出します: `%USERPROFILE%\OneDrive\Pictures\Screenshots` → `%USERPROFILE%\Pictures\Screenshots` → `%USERPROFILE%\Desktop\Screenshots` → `%USERPROFILE%\.claude\screenshots`。junction やシンボリックリンクは拒否します。
+- `-TargetDir`: 整理対象のスクリーンショットフォルダ。省略時は次の順で自動検出します: `%USERPROFILE%\OneDrive\Pictures\Screenshots` → `%USERPROFILE%\Pictures\Screenshots` → `%USERPROFILE%\Desktop\Screenshots` → `%USERPROFILE%\.claude\screenshots`。junction やシンボリックリンクは拒否します。空の値（`-TargetDir ""`）を渡すとエラーになり、何も消さずに終了コード 1 で終わります。
 - `-RetentionMinutes`: この分数以内に更新されたファイルを残します。デフォルトは `1440`。
 - `-DeleteMode`: `Trash` または `Delete`。デフォルトは `Trash`。
 - `-DryRun`: ファイルを消さず、対象候補だけを表示・ログ出力します。
@@ -230,7 +237,7 @@ ShotTTL は削除系ツールなので、安全側に倒しています。
   --trash
 ```
 
-- `--target PATH`: 整理対象のスクリーンショットフォルダ。省略時はスクショ専用フォルダを次の順で自動検出します: `~/Pictures/Screenshots` → `~/.claude/screenshots` → `~/Desktop/Screenshots`。macOS では `defaults read com.apple.screencapture location` で設定済みのフォルダがスクショ専用なら、それを最優先で試します。
+- `--target PATH`: 整理対象のスクリーンショットフォルダ。省略時はスクショ専用フォルダを次の順で自動検出します: `~/Pictures/Screenshots` → `~/.claude/screenshots` → `~/Desktop/Screenshots`。macOS では `defaults read com.apple.screencapture location` で設定済みのフォルダがスクショ専用なら、それを最優先で試します。空の値（`--target ""`）を渡すとエラーになり、何も消さずに終了コード 1 で終わります。
 - `--keep N(m|h|d)`: 指定期間以内に更新されたファイルを残します。任意の正整数と `m`/`h`/`d` を組み合わせて指定でき（例: `30m`、`1h`、`24h`、`7d`、`15m`、`45d`）、単位の大小は問いません。
 - `--retention-minutes MIN`: 分単位で保持時間を指定します。デフォルトは `1440`。
 - `--trash`: 古い画像をゴミ箱へ移動します。デフォルト。

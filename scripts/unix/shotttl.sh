@@ -9,6 +9,7 @@ fi
 : "${PWD:=$(pwd)}"
 
 TARGET_DIR=""
+TARGET_GIVEN=0
 RETENTION_MINUTES=1440
 DELETE_MODE="Trash"
 DRY_RUN=0
@@ -88,7 +89,7 @@ parse_keep_to_minutes() {
     value="$1"
 
     if [[ ! "$value" =~ ^([0-9]+)([mhdMHD])$ ]]; then
-        printf 'Invalid --keep value: %s\n' "$value" >&2
+        printf 'Invalid --keep value: %s. Use a number followed by m, h or d, e.g. 30m, 24h or 7d.\n' "$value" >&2
         return 1
     fi
 
@@ -316,6 +317,29 @@ EOF
     return 1
 }
 
+# Return 0 if DIR is a parent, at any depth, of an existing directory in the
+# newline-separated LIST. Entries are resolved first, so an entry that is a
+# symlink counts at its real location.
+holds_dir_from() {
+    local dir list entry
+    dir="$1"
+    list="$2"
+    [ -d "$dir" ] || return 1
+    while IFS= read -r entry; do
+        [ -n "$entry" ] && [ -d "$entry" ] || continue
+        entry="$(cd -P "$entry" 2>/dev/null && pwd -P)" || continue
+        while [ -n "$entry" ] && [ "$entry" != "/" ] && [ "$entry" != "." ]; do
+            entry="$(dirname "$entry")"
+            if [ "$dir" -ef "$entry" ]; then
+                return 0
+            fi
+        done
+    done <<EOF
+$list
+EOF
+    return 1
+}
+
 # Usage: is_unsafe_target RAW [RESOLVED]
 # RAW is the path as given (before symlinks are resolved); RESOLVED is the
 # physical path that will actually be cleaned. When RESOLVED is omitted it is
@@ -451,6 +475,14 @@ $xdg"
         ancestor="$(dirname "$ancestor")"
     done
 
+    # With subfolders included, a folder above any refused folder (e.g. the
+    # parent of HOME) would sweep that refused folder too.
+    if [ "$INCLUDE_SUBFOLDERS" -eq 1 ] && holds_dir_from "$target" "$exact_dirs
+$tree_dirs
+$shot_parent_dirs"; then
+        return 0
+    fi
+
     return 1
 }
 
@@ -546,7 +578,7 @@ unique_trash_path() {
 }
 
 move_to_trash() {
-    local file os_name trash_dir destination status
+    local file os_name trash_dir destination log_file status
     file="$1"
     os_name="$(uname -s 2>/dev/null || printf 'Unknown')"
 
@@ -578,28 +610,38 @@ move_to_trash() {
     # is not flooded; diagnostic detail is preserved.
     log_file="${LOG_DIR}/shotttl_$(date +%Y%m%d).log"
     mkdir -p "$LOG_DIR" 2>/dev/null || true
+    # When the log cannot be written, the redirection itself would fail and
+    # keep the trash command from running at all.
+    if ! { : >>"$log_file"; } 2>/dev/null; then
+        log_file=/dev/null
+    fi
+    status="$TRASH_BACKEND_NOT_FOUND"
 
     if command -v gio >/dev/null 2>&1; then
         [ -e "$file" ] || return 0
         gio trash "$file" 2>>"$log_file" && return 0
+        status=$?
     fi
 
     if command -v trash-put >/dev/null 2>&1; then
         [ -e "$file" ] || return 0
         trash-put "$file" 2>>"$log_file" && return 0
+        status=$?
     fi
 
     if command -v kioclient5 >/dev/null 2>&1; then
         [ -e "$file" ] || return 0
         kioclient5 move "$file" trash:/ 2>>"$log_file" && return 0
+        status=$?
     fi
 
     if command -v kioclient >/dev/null 2>&1; then
         [ -e "$file" ] || return 0
         kioclient move "$file" trash:/ 2>>"$log_file" && return 0
+        status=$?
     fi
 
-    return "$TRASH_BACKEND_NOT_FOUND"
+    return "$status"
 }
 
 cleanup() {
@@ -757,10 +799,12 @@ while [ "$#" -gt 0 ]; do
         --target)
             [ "$#" -ge 2 ] || { printf 'Missing value for --target\n' >&2; exit 1; }
             TARGET_DIR="$2"
+            TARGET_GIVEN=1
             shift 2
             ;;
         --target=*)
             TARGET_DIR="${1#--target=}"
+            TARGET_GIVEN=1
             shift
             ;;
         --keep)
@@ -817,7 +861,15 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-if [ -z "$TARGET_DIR" ]; then
+if [ -z "${TARGET_DIR//[[:space:]]/}" ]; then
+    # An empty value (for example an unset variable in a script) is not the
+    # same as leaving --target out: do not clean a folder nobody named. A value
+    # of only line breaks would resolve to the current folder.
+    if [ "$TARGET_GIVEN" -eq 1 ]; then
+        log "ERROR" "The value for --target is empty."
+        printf 'The value for --target is empty. Pass a folder, or leave --target out to use the auto-detected screenshot folder.\n' >&2
+        exit 1
+    fi
     TARGET_DIR="$(detect_default_target)"
 fi
 

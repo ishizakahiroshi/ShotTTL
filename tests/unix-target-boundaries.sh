@@ -81,6 +81,31 @@ case "$RUN_OUT" in *"Target: $h/Pictures/Screenshots"*) r=0 ;; *) r=1 ;; esac
 [ "$RUN_CODE" -eq 0 ] || r=1
 check 'default target detected and allowed' "$r"
 
+# --- an empty target is an error, not "no target given" --------------------
+# $h has a default Screenshots folder with an old image, so falling back to
+# auto-detection would list it.
+expect_empty_refused() {
+    case "$RUN_OUT" in
+        *"Would remove"*|*"Target:"*) return 1 ;;
+        *"The value for --target is empty."*) [ "$RUN_CODE" -eq 1 ] ;;
+        *) return 1 ;;
+    esac
+}
+run_target "$h" ""
+expect_empty_refused; check '--target "" refused' $?
+run_target "$h" "" --create-target-if-missing
+expect_empty_refused; check '--target "" refused with --create-target-if-missing' $?
+run_target "$h" '  '
+expect_empty_refused; check 'target of only spaces refused' $?
+# The current folder is where such a value would lead (it holds no image here).
+run_target "$h" $'\n'
+expect_empty_refused; check 'target of only a line break refused' $?
+RUN_OUT="$(cd "$fixture" && HOME="$h" XDG_CONFIG_HOME="$h/.config" bash "$product" --target= --dry-run --keep 1m 2>&1)"
+RUN_CODE=$?
+expect_empty_refused; check '--target= refused' $?
+grep -q 'ERROR.*The value for --target is empty\.' "$h/.shotttl/logs/"shotttl_*.log
+check 'empty target written to the log' $?
+
 # --- U1-S1 / U1-B3: .. through a missing component plus create -----------
 run_target "$h" "$h/nx/../Documents" --create-target-if-missing
 case "$RUN_OUT" in *"refuses to clean"*) r=0 ;; *) r=1 ;; esac
@@ -343,6 +368,43 @@ if [ "$link_ok" -eq 0 ]; then
     [ "$RUN_CODE" -eq 1 ] || r=1
     [ ! -e "$fixture/xdg-data2/Fotos/Screenshots" ] || r=1
     check 'missing real Screenshots behind symlinked XDG Pictures refused without creating it' "$r"
+fi
+
+# --- a parent folder must not sweep refused folders as subfolders ---------
+# The folder above HOME is outside HOME, so it is allowed by itself; with
+# --include-subfolders the run would reach ~/Documents and the others.
+hp="$(new_home above/me)"
+old_png "$hp/Documents/deep"
+expect_refused_with_subfolders() {
+    run_target "$1" "$2" --include-subfolders
+    case "$RUN_OUT" in *"Would remove"*) return 1 ;; esac
+    case "$RUN_OUT" in *"refuses to clean"*) [ "$RUN_CODE" -eq 1 ] ;; *) false ;; esac
+}
+expect_refused_with_subfolders "$hp" "$fixture/above"; check 'folder above home refused with --include-subfolders' $?
+expect_refused_with_subfolders "$hp" "$fixture"; check 'folder two levels above home refused with --include-subfolders' $?
+run_target "$hp" "$fixture/above"
+r=0
+[ "$RUN_CODE" -eq 0 ] || r=1
+case "$RUN_OUT" in *"Would remove"*) r=1 ;; esac
+check 'folder above home without --include-subfolders still allowed' "$r"
+
+mkdir -p "$hp/media/Bilder" "$hp/media-shots/sub" "$hp/.config"
+old_png "$hp/media/Bilder"
+old_png "$hp/media-shots/sub"
+printf 'XDG_PICTURES_DIR="$HOME/media/Bilder"\n' > "$hp/.config/user-dirs.dirs"
+expect_refused_with_subfolders "$hp" "$hp/media"; check 'folder holding the XDG Pictures folder refused with --include-subfolders' $?
+run_target "$hp" "$hp/media-shots" --include-subfolders
+r=0
+[ "$RUN_CODE" -eq 0 ] || r=1
+case "$RUN_OUT" in *"Would remove: $hp/media-shots/sub/old.png"*) ;; *) r=1 ;; esac
+check 'folder without refused folders inside still allowed with --include-subfolders' "$r"
+
+if [ "$link_ok" -eq 0 ]; then
+    hd="$(new_home docs-link-home)"
+    rm -rf "$hd/Documents"
+    old_png "$fixture/data-disk/docs"
+    ln -s "$fixture/data-disk/docs" "$hd/Documents"
+    expect_refused_with_subfolders "$hd" "$fixture/data-disk"; check 'folder holding the real Documents behind a symlink refused with --include-subfolders' $?
 fi
 
 # --- U1-B6: glob characters in the target name ----------------------------

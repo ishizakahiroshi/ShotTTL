@@ -72,6 +72,12 @@ Try it safely first:
 .\scripts\windows\shotttl.ps1 -RetentionMinutes 60 -DryRun
 ```
 
+If PowerShell answers that running scripts is disabled on this system (the default on Windows), start it like this instead. It changes the setting for this one run only:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\shotttl.ps1 -RetentionMinutes 60 -DryRun
+```
+
 Clean with the default Trash mode:
 
 ```powershell
@@ -190,10 +196,11 @@ ShotTTL is intentionally conservative:
 - Trash mode is the default.
 - Permanent deletion only happens with `-DeleteMode Delete` or `--delete`.
 - Dry-run is available before every real cleanup.
-- Broad folders such as the home folder, Desktop, Downloads, Documents, and Pictures are refused — including any subfolder of those locations (e.g. `Documents\Reports`). The only exceptions are the dedicated screenshot folders listed under `-TargetDir` / `--target` above.
-- On Windows, the real locations of Desktop / Documents / Pictures / Downloads are refused too (for example when OneDrive backs them up or they were moved to another drive), as are the same four folders inside the OneDrive folder and the OneDrive folder itself. The `Screenshots` folder inside the real Pictures and Desktop folders, and `Pictures\Screenshots` / `Desktop\Screenshots` inside each OneDrive folder, stay allowed.
+- Broad folders such as the home folder, Desktop, Downloads, Documents, and Pictures are refused — including any subfolder of those locations (e.g. `Documents\Reports`). The only exceptions are the dedicated screenshot folders listed under `-TargetDir` / `--target` in [Options](#options) below.
+- With `-IncludeSubfolders` / `--include-subfolders`, a folder that contains any of these refused folders (e.g. `C:\Users` or `/home`) is refused too, because the run would reach them as subfolders.
+- On Windows, the real locations of Desktop / Documents / Pictures / Downloads are refused too (for example when OneDrive backs them up or they were moved to another drive), as are the same four folders inside the OneDrive folder and the OneDrive folder itself. When one of these folders or the home folder is a junction or symbolic link, the folder it points at is refused in the same way. The `Screenshots` folder inside the real Pictures and Desktop folders, and `Pictures\Screenshots` / `Desktop\Screenshots` inside each OneDrive folder, stay allowed.
 - On macOS / Linux, these folders are also compared by identity, so a different letter case on a case-insensitive disk (e.g. `~/documents`) is refused too. The XDG user folders from `~/.config/user-dirs.dirs` (e.g. a localized Pictures or Documents folder) are refused as well, together with any subfolder. As with `~/Pictures` and `~/Desktop`, the only exception is a folder named exactly `Screenshots` directly inside the XDG Pictures or Desktop folder (e.g. `~/Bilder/Screenshots`). A screenshot folder with a localized name (e.g. `~/Bilder/Bildschirmfotos`) is refused, so a scheduled run that targets it exits with code 1 without removing anything; save screenshots to a `Screenshots` folder there, or to a separate folder such as `~/screenshots`, and pass that with `--target`. The file is read as text, never executed.
-- Reparse points / symlinks as the target are refused. On Unix, intermediate symlink components below the home folder (e.g. `~/Pictures` itself being a symlink) are also refused so allow/deny checks cannot be escaped through redirection. This includes the screenshot folders: if `~/Pictures` or `~/.claude` is a symlink (for example to a data drive, or created by a dotfiles manager), `~/Pictures/Screenshots` or `~/.claude/screenshots` is refused. A scheduled run without `--target` skips a refused folder and uses the next default screenshot folder; if no other default screenshot folder can be used, it exits with code 1 without cleaning. If `~/.claude` is the symlink, you can pass the real folder the link points at with `--target` (it must not be inside Desktop / Downloads / Documents / Pictures). If `~/Pictures` is the symlink, the real folder behind it is the real Pictures folder, so its Screenshots folder is refused too; save screenshots to a separate folder such as `~/screenshots` and pass that with `--target`. On Windows, `-IncludeSubfolders` never descends into reparse-point directories (junctions / directory symlinks).
+- Reparse points / symlinks as the target are refused. On Windows, a target reached through a junction or symbolic link anywhere in its path is refused too. On Unix, intermediate symlink components below the home folder (e.g. `~/Pictures` itself being a symlink) are also refused so allow/deny checks cannot be escaped through redirection. This includes the screenshot folders: if `~/Pictures` or `~/.claude` is a symlink (for example to a data drive, or created by a dotfiles manager), `~/Pictures/Screenshots` or `~/.claude/screenshots` is refused. A scheduled run without `--target` skips a refused folder and uses the next default screenshot folder; if no other default screenshot folder can be used, it exits with code 1 without cleaning. If `~/.claude` is the symlink, you can pass the real folder the link points at with `--target` (it must not be inside Desktop / Downloads / Documents / Pictures). If `~/Pictures` is the symlink, the real folder behind it is the real Pictures folder, so its Screenshots folder is refused too; save screenshots to a separate folder such as `~/screenshots` and pass that with `--target`. On Windows, `-IncludeSubfolders` never descends into reparse-point directories (junctions / directory symlinks).
 - Hidden/system files are skipped on Windows.
 - Dotfiles are skipped on macOS / Linux.
 - Subfolders are excluded unless explicitly requested.
@@ -211,7 +218,7 @@ ShotTTL is intentionally conservative:
   -DeleteMode Trash
 ```
 
-- `-TargetDir`: screenshot folder to clean. When omitted, ShotTTL tries common screenshot folders in this order: `%USERPROFILE%\OneDrive\Pictures\Screenshots`, `%USERPROFILE%\Pictures\Screenshots`, `%USERPROFILE%\Desktop\Screenshots`, `%USERPROFILE%\.claude\screenshots`. Reparse points (junctions / symbolic links) are refused.
+- `-TargetDir`: screenshot folder to clean. When omitted, ShotTTL tries common screenshot folders in this order: `%USERPROFILE%\OneDrive\Pictures\Screenshots`, `%USERPROFILE%\Pictures\Screenshots`, `%USERPROFILE%\Desktop\Screenshots`, `%USERPROFILE%\.claude\screenshots`. Reparse points (junctions / symbolic links) are refused. An empty value (`-TargetDir ""`) is an error: ShotTTL exits with code 1 and removes nothing.
 - `-RetentionMinutes`: keep files modified within this many minutes. Default: `1440`.
 - `-DeleteMode`: `Trash` or `Delete`. Default: `Trash`.
 - `-DryRun`: print and log candidates without removing files.
@@ -229,7 +236,7 @@ ShotTTL is intentionally conservative:
   --trash
 ```
 
-- `--target PATH`: screenshot folder to clean. When omitted, ShotTTL tries common screenshot-only folders in this order: `~/Pictures/Screenshots`, `~/.claude/screenshots`, `~/Desktop/Screenshots`. On macOS the configured screenshot location (`defaults read com.apple.screencapture location`) is tried first when it points at a screenshot-only folder.
+- `--target PATH`: screenshot folder to clean. When omitted, ShotTTL tries common screenshot-only folders in this order: `~/Pictures/Screenshots`, `~/.claude/screenshots`, `~/Desktop/Screenshots`. On macOS the configured screenshot location (`defaults read com.apple.screencapture location`) is tried first when it points at a screenshot-only folder. An empty value (`--target ""`) is an error: ShotTTL exits with code 1 and removes nothing.
 - `--keep N(m|h|d)`: keep files modified within this period. Any positive integer with one of `m`/`h`/`d` is accepted (e.g. `30m`, `1h`, `24h`, `7d`, `15m`, `45d`). The unit letter is case-insensitive.
 - `--retention-minutes MIN`: keep files modified within this many minutes. Default: `1440`.
 - `--trash`: move old images to trash. Default.
