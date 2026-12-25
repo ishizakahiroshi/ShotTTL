@@ -101,6 +101,9 @@ try{
     Check 'subst drive: a missing folder is still reported as missing' ($r.Code -eq 1 -and $r.Out -match 'does not exist')
     $r=Invoke-Product "${letter}:\shots" @('-DeleteMode','Delete','-DryRun')
     Check 'subst drive: dry-run with -DeleteMode Delete lists the image' ($r.Code -eq 0 -and $r.Out -match 'Candidates: 1' -and (Test-Path -LiteralPath $image))
+    $copies=Join-Path $fixture 'copies';$null=[IO.Directory]::CreateDirectory($copies)
+    $r=Invoke-Shell @('-File',$SourcePath,'-TargetDir',"${letter}:\shots",'-CopyTo',$copies,'-CopyWindowMinutes','525600')
+    Check 'subst drive: copy mode, which removes nothing, still works' ($r.Code -eq 0 -and @(Get-ChildItem -LiteralPath $copies).Count -eq 1 -and (Test-Path -LiteralPath $image))
     $r=Invoke-Product "${letter}:\shots" @('-DeleteMode','Delete')
     Check 'subst drive: -DeleteMode Delete still removes the image' ($r.Code -eq 0 -and $r.Out -match 'Deleted: 1' -and -not(Test-Path -LiteralPath $image))
     $log=@(Get-ChildItem -LiteralPath (Join-Path $appData 'ShotTTL\logs') -Filter 'shotttl_*.log'|ForEach-Object{[IO.File]::ReadAllText($_.FullName)}) -join "`n"

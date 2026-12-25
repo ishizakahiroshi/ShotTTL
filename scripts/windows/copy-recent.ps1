@@ -4,7 +4,11 @@ param([string]$Source, [string]$Destination, [int]$Minutes, [datetime]$Since,
 
 $ErrorActionPreference = 'Stop'
 $Destination = [IO.Path]::GetFullPath($Destination).TrimEnd('\')
-if ($Destination -eq $Source.TrimEnd('\') -or $Destination -eq [IO.Path]::GetPathRoot($Destination).TrimEnd('\')) {
+# The source has no link in its path, but the destination may lead back to it.
+$realDestination = Resolve-LinkedPath -Path $Destination
+if ($realDestination -eq '') { $realDestination = $Destination }
+if ([string]::Equals((ConvertTo-NormalizedPath -Path $realDestination), (ConvertTo-NormalizedPath -Path $Source), [StringComparison]::Ordinal) -or
+    $Destination -eq [IO.Path]::GetPathRoot($Destination).TrimEnd('\')) {
     throw 'Choose a dedicated destination folder, distinct from the source and drive root.'
 }
 
@@ -28,7 +32,19 @@ function Publish-Image($File, $Final, $CutoffMinutes) {
     }
 }
 
+function Assert-SourceHasNoLink {
+    # shotttl.ps1 checked the source at the start, but a watcher runs for days.
+    # Do not follow a folder that has become a junction or link since then.
+    for ($cursor = $Source; $cursor; $cursor = [IO.Path]::GetDirectoryName($cursor)) {
+        if ([IO.File]::GetAttributes($cursor) -band [IO.FileAttributes]::ReparsePoint) {
+            throw "The folder to copy from is now reached through a link: $cursor"
+        }
+    }
+}
+
 $published = @{}
+$reported = @{}
+$failed = 0
 $lastError = ''
 $hash = [Security.Cryptography.SHA256]::Create()
 try {
@@ -38,12 +54,22 @@ try {
         foreach ($key in @($published.Keys)) {
             if ($published[$key] -le $cutoff) { $published.Remove($key) }
         }
+        foreach ($key in @($reported.Keys)) {
+            if ($reported[$key] -le $cutoff) { $reported.Remove($key) }
+        }
         try {
+            Assert-SourceHasNoLink
             if (-not [IO.Directory]::Exists($Destination)) { throw 'Copy destination unavailable.' }
             foreach ($file in Get-ChildItem -LiteralPath $Source -File) {
                 if ($file.LastWriteTimeUtc -lt $Since -or $file.LastWriteTimeUtc -le $cutoff -or ($Watch -and -not $Preview -and $file.LastWriteTimeUtc -gt $now.AddSeconds(-1))) { continue }
                 if ($file.Extension -notin '.png','.jpg','.jpeg','.webp','.bmp','.gif' -or $file.Name.StartsWith('shotttl-') -or
                     ($file.Attributes -band ([IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::System -bor [IO.FileAttributes]::ReparsePoint))) { continue }
+                if ($file.LastWriteTimeUtc -gt [datetime]::UtcNow) {
+                    # The receiver expires a copy by this time, so it would stay
+                    # there until then. A watcher has skipped the image above.
+                    Write-OutputLine "Not copied, modified time is in the future: $($file.Name)"
+                    continue
+                }
                 $stamp = $file.LastWriteTimeUtc.ToString("yyyyMMdd'T'HHmmssfffffff'Z'", [Globalization.CultureInfo]::InvariantCulture)
                 $identity = [Text.Encoding]::UTF8.GetBytes("$($file.FullName)|$($file.Length)")
                 $digest = [BitConverter]::ToString($hash.ComputeHash($identity)).Replace('-','').Substring(0,24)
@@ -54,8 +80,19 @@ try {
                     if ($Preview) { Write-Output "Would copy: $($file.Name) -> $final"; continue }
                     try {
                         if (-not (Publish-Image $file $final $Minutes)) { continue }
-                    } catch [IO.IOException] {
-                        if (-not $Watch) { throw }
+                    } catch {
+                        # One image that cannot be copied must not hold back the others.
+                        if (-not [IO.File]::Exists($file.FullName)) { continue }
+                        if (-not [IO.Directory]::Exists($Destination)) { throw 'Copy destination unavailable.' }
+                        $problem = "$($file.FullName): $($_.Exception.Message)"
+                        if (-not $Watch) {
+                            $failed++
+                            Write-Log "Failed to copy $problem" 'ERROR'
+                            Write-OutputLine "Failed: $problem"
+                        } elseif (-not $reported.ContainsKey($name)) {
+                            $reported[$name] = $file.LastWriteTimeUtc
+                            Write-Log "Copy watch will retry $problem" 'WARN'
+                        }
                         continue
                     }
                 }
@@ -72,3 +109,4 @@ try {
         if ($Watch -and -not $Preview) { Start-Sleep -Seconds 2 }
     } while ($Watch -and -not $Preview)
 } finally { $hash.Dispose() }
+if ($failed -gt 0) { throw "$failed image(s) could not be copied." }

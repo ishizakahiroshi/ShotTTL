@@ -931,6 +931,9 @@ try {
     if ($copyMode -and ($IncludeSubfolders -or $CreateTargetIfMissing -or $PSBoundParameters.ContainsKey('DeleteMode') -or $PSBoundParameters.ContainsKey('RetentionMinutes'))) {
         throw 'Copy mode cannot be combined with cleanup options.'
     }
+    if ($copyMode -and [string]::IsNullOrWhiteSpace($CopyTo)) {
+        throw 'The value for -CopyTo is empty. Pass an existing folder that is used only for these copies.'
+    }
     if ([string]::IsNullOrWhiteSpace($TargetDir)) {
         # An empty value (for example an unset variable in a script) is not the
         # same as leaving -TargetDir out: do not clean a folder nobody named.
@@ -948,7 +951,8 @@ try {
         exit 1
     }
 
-    if ($DeleteMode -eq "Trash" -and ($CreateTargetIfMissing -or (Test-Path -LiteralPath $TargetDir -PathType Container))) {
+    # Copy mode removes nothing, so it does not need a Recycle Bin.
+    if (-not $copyMode -and $DeleteMode -eq "Trash" -and ($CreateTargetIfMissing -or (Test-Path -LiteralPath $TargetDir -PathType Container))) {
         $missingTrash = Get-MissingTrashReason -Path $TargetDir
         if ($missingTrash -ne "") {
             Write-Log ("Stopped before cleanup, the Recycle Bin may not be available: {0}. Target={1}" -f $missingTrash, $TargetDir) "ERROR"
