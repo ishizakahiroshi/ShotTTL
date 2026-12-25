@@ -16,7 +16,8 @@ param(
 # Trash mode on a drive that may have no Recycle Bin (scripts/windows/shotttl.ps1).
 # Windows then deletes permanently and still reports success, so the run must
 # stop with exit code 1 before anything is removed. -DeleteMode Delete goes on.
-# - a real drive letter made with subst, through the real entry point
+# - real drive letters made with subst, for a folder and for a whole disk,
+#   through the real entry point
 # - removable, network and other drive types, with the drive type replaced
 # - a drive mounted in a folder is refused as a target in both modes
 # Every run is a child process with APPDATA and USERPROFILE inside a temp
@@ -108,6 +109,15 @@ try{
     Check 'subst drive: -DeleteMode Delete still removes the image' ($r.Code -eq 0 -and $r.Out -match 'Deleted: 1' -and -not(Test-Path -LiteralPath $image))
     $log=@(Get-ChildItem -LiteralPath (Join-Path $appData 'ShotTTL\logs') -Filter 'shotttl_*.log'|ForEach-Object{[IO.File]::ReadAllText($_.FullName)}) -join "`n"
     Check 'subst drive: the stop is written to the log' ($log -match '\[ERROR\][^\r\n]*Recycle Bin')
+
+    # The letter of a whole drive. Asked about it, Windows names the volume of
+    # the drive behind it, but keeps no Recycle Bin for it either.
+    & $subst "${letter}:" /D
+    & $subst "${letter}:" ([IO.Path]::GetPathRoot($fixture))
+    if($LASTEXITCODE -ne 0){throw 'subst failed for the drive of the fixture folder'}
+    New-OldImage $image
+    $r=Invoke-Product ("${letter}:"+(Split-Path -Parent $image).Substring(2))
+    Check 'subst drive for a whole disk: Trash mode stops and keeps the image' ((Test-Stopped $r) -and (Test-Path -LiteralPath $image))
 
     # --- drive types that cannot be set up in a test --------------------------
     $marker=Join-Path $fixture 'trash-marker.txt'

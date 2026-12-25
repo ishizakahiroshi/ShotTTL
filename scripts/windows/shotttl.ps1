@@ -721,8 +721,10 @@ function Get-DriveKind {
 }
 
 function Get-DriveVolumeId {
-    # "{guid}" of the volume that a drive letter stands for. "" when the letter
-    # is not a volume (e.g. one made with subst).
+    # "{guid}" of the volume that Windows mounted at a drive letter. "" for any
+    # other letter (e.g. one made with subst). The letter is looked up in the
+    # list of all volumes, because "mountvol X:\ /L" answers for a subst letter
+    # of a whole drive as if it were that drive.
     param(
         [Parameter(Mandatory = $true)]
         [string]$Root
@@ -730,9 +732,15 @@ function Get-DriveVolumeId {
 
     # Windows PowerShell 5.1 would turn an error text of mountvol into a stop.
     $ErrorActionPreference = "Continue"
-    $output = & (Join-Path ([Environment]::SystemDirectory) "mountvol.exe") $Root /L 2>&1 | Out-String
-    if ($output -match '\\\\\?\\Volume(\{[0-9A-Fa-f-]+\})\\') {
-        return $Matches[1]
+    $volumeId = ""
+    foreach ($line in @(& (Join-Path ([Environment]::SystemDirectory) "mountvol.exe") 2>&1)) {
+        $text = ([string]$line).Trim()
+        if ($text -match '^\\\\\?\\Volume(\{[0-9A-Fa-f-]+\})\\$') {
+            $volumeId = $Matches[1]
+        }
+        elseif ([string]::Equals($text, $Root, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $volumeId
+        }
     }
     return ""
 }
