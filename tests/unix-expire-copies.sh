@@ -139,7 +139,7 @@ mkdir -p "$home/.config" "$home/Bilder" "$home/Unterlagen"
 cat > "$home/.config/user-dirs.dirs" <<'DIRS'
 # comment
 XDG_PICTURES_DIR="$HOME/Bilder"
-XDG_DOCUMENTS_DIR="$HOME/Unterlagen"
+XDG_DOCUMENTS_DIR="$HOME//Unterlagen"
 XDG_DOWNLOAD_DIR="$HOME"
 DIRS
 refused 'home folder' "$home"
@@ -147,7 +147,7 @@ for name in Desktop Downloads Documents Pictures; do refused "$name" "$home/$nam
 refused 'Documents subfolder' "$home/Documents/Reports/incoming"
 refused 'Pictures subfolder' "$home/Pictures/incoming"
 refused 'XDG Pictures folder' "$home/Bilder"
-refused 'XDG Documents subfolder' "$home/Unterlagen/incoming"
+refused 'XDG Documents subfolder (set with a double slash)' "$home/Unterlagen/incoming"
 allowed 'Pictures/Screenshots' "$home/Pictures/Screenshots"
 allowed 'XDG Pictures Screenshots' "$home/Bilder/Screenshots"
 allowed 'separate folder in the home folder' "$home/incoming"

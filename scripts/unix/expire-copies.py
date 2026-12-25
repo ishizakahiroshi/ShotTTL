@@ -41,7 +41,7 @@ def personal_folders(home):
         if not match:
             continue
         if match[2].startswith("$HOME/"):
-            folder = home / match[2][len("$HOME/"):]
+            folder = home / match[2][len("$HOME/"):].lstrip("/")
         elif match[2].startswith("/"):
             folder = Path(match[2])
         else:

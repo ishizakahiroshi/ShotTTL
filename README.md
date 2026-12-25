@@ -264,8 +264,8 @@ The final image becomes visible by rename after the copy completes. The filename
 contains the source modification time in UTC for ordering and expiration.
 
 - The folder you copy from passes the same checks as a folder you clean, so Documents and the other folders listed under [Safety](#safety) are refused.
-- `-CopyTo` is the path of a folder that already exists. For a network share, sign in to it in Windows first; ShotTTL does not ask for or store a password.
-- An image whose modified time is in the future (for example because the clock of the PC was wrong) is not copied until that time is reached.
+- `-CopyTo` is the path of a folder that already exists; the root of a drive or of a network share is refused. For a network share, sign in to it in Windows first; ShotTTL does not ask for or store a password.
+- An image whose modified time is in the future (for example because the clock of the PC was wrong) is not copied until that time is reached. The log names such an image.
 - An image that cannot be copied, for example because another program has it open, does not hold back the others. One pass then exits with code 1 and names the image. The watcher tries again and writes one line per image to the log.
 - The watcher copies each image once. Repeated single passes copy an image again when you have moved its copy away and the image is still recent enough.
 

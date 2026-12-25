@@ -61,15 +61,23 @@ try {
             Assert-SourceHasNoLink
             if (-not [IO.Directory]::Exists($Destination)) { throw 'Copy destination unavailable.' }
             foreach ($file in Get-ChildItem -LiteralPath $Source -File) {
-                if ($file.LastWriteTimeUtc -lt $Since -or $file.LastWriteTimeUtc -le $cutoff -or ($Watch -and -not $Preview -and $file.LastWriteTimeUtc -gt $now.AddSeconds(-1))) { continue }
+                if ($file.LastWriteTimeUtc -lt $Since -or $file.LastWriteTimeUtc -le $cutoff) { continue }
                 if ($file.Extension -notin '.png','.jpg','.jpeg','.webp','.bmp','.gif' -or $file.Name.StartsWith('shotttl-') -or
                     ($file.Attributes -band ([IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::System -bor [IO.FileAttributes]::ReparsePoint))) { continue }
-                if ($file.LastWriteTimeUtc -gt [datetime]::UtcNow) {
+                $ahead = $file.LastWriteTimeUtc - [datetime]::UtcNow
+                if ($ahead -gt [timespan]::Zero) {
                     # The receiver expires a copy by this time, so it would stay
-                    # there until then. A watcher has skipped the image above.
-                    Write-OutputLine "Not copied, modified time is in the future: $($file.Name)"
+                    # there until then. A watcher says so once, and not when the
+                    # image is due within a minute.
+                    if (-not $reported.ContainsKey($file.FullName) -and (-not $Watch -or $Preview -or $ahead.TotalMinutes -ge 1)) {
+                        $reported[$file.FullName] = $file.LastWriteTimeUtc
+                        $notice = "Not copied, modified time is in the future: $($file.Name)"
+                        if (-not $Preview) { Write-Log $notice 'WARN' }
+                        Write-OutputLine $notice
+                    }
                     continue
                 }
+                if ($Watch -and -not $Preview -and $file.LastWriteTimeUtc -gt $now.AddSeconds(-1)) { continue }
                 $stamp = $file.LastWriteTimeUtc.ToString("yyyyMMdd'T'HHmmssfffffff'Z'", [Globalization.CultureInfo]::InvariantCulture)
                 $identity = [Text.Encoding]::UTF8.GetBytes("$($file.FullName)|$($file.Length)")
                 $digest = [BitConverter]::ToString($hash.ComputeHash($identity)).Replace('-','').Substring(0,24)

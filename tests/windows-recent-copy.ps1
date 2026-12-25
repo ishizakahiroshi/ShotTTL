@@ -108,6 +108,7 @@ try{
     $r=Invoke-Copy
     Check 'one pass does not copy an image dated in the future' ($r.Code -eq 0 -and (Get-CopiedText) -eq 'now')
     Check 'one pass says why the image was left out' ($r.Out -match 'Not copied[^:]*future[^:]*: hour-ahead\.png')
+    Check 'the reason is in the log, for a hidden run' ((Get-LogText) -match 'Not copied[^\r\n]*future[^\r\n]*hour-ahead\.png')
 
     # --- one image that cannot be copied ----------------------------------------
     New-Case
@@ -178,6 +179,7 @@ try{
     Check 'watcher copies each image once and none dated in the future' ((Get-CopiedText) -eq 'second')
     # One line from the pass above that was not a watcher, one from the watcher.
     Check 'watcher logs a lasting problem once' (@((Get-LogText) -split "`n"|Where-Object{$_ -match 'will retry' -and $_ -match 'a-denied\.png'}).Count -eq 1)
+    Check 'watcher logs an image dated in the future once' (@((Get-LogText) -split "`n"|Where-Object{$_ -match 'future' -and $_ -match 'b-ahead\.png'}).Count -eq 1)
     # The folder becomes a junction to another place while the watcher runs.
     $elsewhere=Join-Path $fixture 'elsewhere';New-Image (Join-Path $elsewhere 'private.png') 5 'private'
     [IO.Directory]::Move($source,"$source-before");New-Junction $source $elsewhere
