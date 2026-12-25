@@ -37,7 +37,7 @@ Then you run ShotTTL:
 It shows what would be cleaned:
 
 ```text
-Would remove: /captures/screenshots/last-week-random.png
+Would remove: ~/Pictures/Screenshots/last-week-random.png
 ShotTTL dry-run completed.
 Candidates: 1
 Would free: 2.4 MB
@@ -228,6 +228,7 @@ ShotTTL is intentionally conservative:
 - `-IncludeSubfolders`: include files in child folders. Default: off.
 - `-Quiet`: reduce console output while still writing logs.
 - `-CreateTargetIfMissing`: create the target folder if it does not exist.
+- `-CopyTo`, `-WatchCopy`, `-CopyWindowMinutes`, `-CopySince`: copy new screenshots to another folder instead of cleaning. See [Optional recent-copy mode](#optional-recent-copy-mode-windows).
 - `-Help`: show help.
 
 ### macOS / Linux
@@ -262,12 +263,23 @@ While offline it retries, and on reconnection sends only still-eligible images.
 The final image becomes visible by rename after the copy completes. The filename
 contains the source modification time in UTC for ordering and expiration.
 
+- The folder you copy from passes the same checks as a folder you clean, so Documents and the other folders listed under [Safety](#safety) are refused.
+- `-CopyTo` is the path of a folder that already exists. For a network share, sign in to it in Windows first; ShotTTL does not ask for or store a password.
+- An image whose modified time is in the future (for example because the clock of the PC was wrong) is not copied until that time is reached.
+- An image that cannot be copied, for example because another program has it open, does not hold back the others. One pass then exits with code 1 and names the image. The watcher tries again and writes one line per image to the log.
+- The watcher copies each image once. Repeated single passes copy an image again when you have moved its copy away and the image is still recent enough.
+
 To expire copies while the sender is offline, schedule
 `python3 scripts/unix/expire-copies.py /absolute/receiver/directory --minutes 30 --apply`
 once per minute on the receiving host (Python 3.8+). Omit `--apply` to preview.
 Reserve this directory and the generated `shotttl-` and `.shotttl-` names for this job.
 Only matching expired generated names are removed, without recursing. Move images
 you want to keep to another folder.
+
+- The home folder, Desktop, Documents, Downloads and Pictures of the user who runs it (also as set in `~/.config/user-dirs.dirs`) are refused, including any subfolder of those four, as for `--target`. A `Screenshots` folder directly inside Desktop or Pictures is allowed.
+- When a copy cannot be removed, the other expired copies are still removed. The run then names the file and exits with code 1.
+- When the clock of the sender runs ahead, a copy dated in the future expires by the time it arrived on the receiving host.
+- Do not set `--minutes` lower than `-CopyWindowMinutes`. Repeated single passes would send an expired copy again.
 
 ## Logs
 
