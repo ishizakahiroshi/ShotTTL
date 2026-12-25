@@ -861,9 +861,10 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-if [ -z "$TARGET_DIR" ]; then
+if [ -z "${TARGET_DIR//[[:space:]]/}" ]; then
     # An empty value (for example an unset variable in a script) is not the
-    # same as leaving --target out: do not clean a folder nobody named.
+    # same as leaving --target out: do not clean a folder nobody named. A value
+    # of only line breaks would resolve to the current folder.
     if [ "$TARGET_GIVEN" -eq 1 ]; then
         log "ERROR" "The value for --target is empty."
         printf 'The value for --target is empty. Pass a folder, or leave --target out to use the auto-detected screenshot folder.\n' >&2

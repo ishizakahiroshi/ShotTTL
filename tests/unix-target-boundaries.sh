@@ -95,6 +95,11 @@ run_target "$h" ""
 expect_empty_refused; check '--target "" refused' $?
 run_target "$h" "" --create-target-if-missing
 expect_empty_refused; check '--target "" refused with --create-target-if-missing' $?
+run_target "$h" '  '
+expect_empty_refused; check 'target of only spaces refused' $?
+# The current folder is where such a value would lead (it holds no image here).
+run_target "$h" $'\n'
+expect_empty_refused; check 'target of only a line break refused' $?
 RUN_OUT="$(cd "$fixture" && HOME="$h" XDG_CONFIG_HOME="$h/.config" bash "$product" --target= --dry-run --keep 1m 2>&1)"
 RUN_CODE=$?
 expect_empty_refused; check '--target= refused' $?
