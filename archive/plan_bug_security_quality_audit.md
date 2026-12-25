@@ -103,7 +103,7 @@ ShotTTL は永続 DB を持たない。状態は (a) 対象ディレクトリ内
 | VBS-002 | `scripts/windows/run-hidden.vbs` | `shell.Run` 失敗が wscript エラーダイアログになる |
 | VBS-003 | `scripts/windows/run-hidden.vbs` | `Quote()` ループの非短絡 `And` が `Mid()` の寛容性に依存 |
 | SEC-003 | `scripts/unix/shotttl.sh` | ログディレクトリが既定 umask、共有ホストで他者可読 |
-| SEC-004 | `scripts/windows/run-hidden.vbs` | `powershell.exe` の PATH フォールバックで PATH ハイジャック懸念 |
+| SEC-004 | `scripts/windows/run-hidden.vbs` | Windows の非表示起動用スクリプトを確認 |
 | SEC-005 | 両スクリプト | 同時実行で同一ファイル競合 |
 | DEP-004 | リポジトリルート | CI ワークフローなし、shellcheck / PSScriptAnalyzer 自動カバレッジなし |
 | DEP-005 | `scripts/windows/run-hidden.vbs` | Windows 11 24H2+ で VBScript 廃止予定、推奨タスク設定への影響 |
