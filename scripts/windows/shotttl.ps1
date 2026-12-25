@@ -836,6 +836,11 @@ if ($Help) {
 
 try {
     if ([string]::IsNullOrWhiteSpace($TargetDir)) {
+        # An empty value (for example an unset variable in a script) is not the
+        # same as leaving -TargetDir out: do not clean a folder nobody named.
+        if ($PSBoundParameters.ContainsKey("TargetDir")) {
+            throw "The value for -TargetDir is empty. Pass a folder, or leave -TargetDir out to use the auto-detected screenshot folder."
+        }
         $TargetDir = Get-DefaultTargetDir
     }
 

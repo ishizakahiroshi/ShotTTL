@@ -9,6 +9,7 @@ fi
 : "${PWD:=$(pwd)}"
 
 TARGET_DIR=""
+TARGET_GIVEN=0
 RETENTION_MINUTES=1440
 DELETE_MODE="Trash"
 DRY_RUN=0
@@ -798,10 +799,12 @@ while [ "$#" -gt 0 ]; do
         --target)
             [ "$#" -ge 2 ] || { printf 'Missing value for --target\n' >&2; exit 1; }
             TARGET_DIR="$2"
+            TARGET_GIVEN=1
             shift 2
             ;;
         --target=*)
             TARGET_DIR="${1#--target=}"
+            TARGET_GIVEN=1
             shift
             ;;
         --keep)
@@ -859,6 +862,13 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ -z "$TARGET_DIR" ]; then
+    # An empty value (for example an unset variable in a script) is not the
+    # same as leaving --target out: do not clean a folder nobody named.
+    if [ "$TARGET_GIVEN" -eq 1 ]; then
+        log "ERROR" "The value for --target is empty."
+        printf 'The value for --target is empty. Pass a folder, or leave --target out to use the auto-detected screenshot folder.\n' >&2
+        exit 1
+    fi
     TARGET_DIR="$(detect_default_target)"
 fi
 

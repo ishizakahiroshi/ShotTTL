@@ -81,6 +81,26 @@ case "$RUN_OUT" in *"Target: $h/Pictures/Screenshots"*) r=0 ;; *) r=1 ;; esac
 [ "$RUN_CODE" -eq 0 ] || r=1
 check 'default target detected and allowed' "$r"
 
+# --- an empty target is an error, not "no target given" --------------------
+# $h has a default Screenshots folder with an old image, so falling back to
+# auto-detection would list it.
+expect_empty_refused() {
+    case "$RUN_OUT" in
+        *"Would remove"*|*"Target:"*) return 1 ;;
+        *"The value for --target is empty."*) [ "$RUN_CODE" -eq 1 ] ;;
+        *) return 1 ;;
+    esac
+}
+run_target "$h" ""
+expect_empty_refused; check '--target "" refused' $?
+run_target "$h" "" --create-target-if-missing
+expect_empty_refused; check '--target "" refused with --create-target-if-missing' $?
+RUN_OUT="$(cd "$fixture" && HOME="$h" XDG_CONFIG_HOME="$h/.config" bash "$product" --target= --dry-run --keep 1m 2>&1)"
+RUN_CODE=$?
+expect_empty_refused; check '--target= refused' $?
+grep -q 'ERROR.*The value for --target is empty\.' "$h/.shotttl/logs/"shotttl_*.log
+check 'empty target written to the log' $?
+
 # --- U1-S1 / U1-B3: .. through a missing component plus create -----------
 run_target "$h" "$h/nx/../Documents" --create-target-if-missing
 case "$RUN_OUT" in *"refuses to clean"*) r=0 ;; *) r=1 ;; esac

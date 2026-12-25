@@ -7,6 +7,7 @@ param(
 )
 # Target checks that need the real entry point of scripts/windows/shotttl.ps1:
 # - a parent of the user profile must not sweep Documents etc. as subfolders
+# - an empty -TargetDir is an error, not the auto-detected folder
 # - folder names are compared character by character, not by language rules
 # - when Documents etc. is a junction or symbolic link, the folder behind the
 #   link is refused like Documents itself
@@ -37,17 +38,25 @@ function New-OldImage([string]$Folder){
     [IO.File]::WriteAllText($path,'synthetic image')
     [IO.File]::SetLastWriteTimeUtc($path,[datetime]::UtcNow.AddDays(-7))
 }
-function Invoke-DryRun([string]$Target,[string[]]$Extra=@(),[string]$UserProfile=$profileDir){
+function Invoke-Product([string[]]$Arguments,[string]$UserProfile=$profileDir){
     $names='APPDATA','USERPROFILE','OneDrive','OneDriveConsumer','OneDriveCommercial'
     $saved=@{};foreach($n in $names){$saved[$n]=[Environment]::GetEnvironmentVariable($n)}
     $env:APPDATA=$appData;$env:USERPROFILE=$UserProfile
     $env:OneDrive=$null;$env:OneDriveConsumer=$null;$env:OneDriveCommercial=$oneDriveBiz
     try{
-        $out=& $Shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $SourcePath -TargetDir $Target -RetentionMinutes 60 -DryRun @Extra 2>&1|Out-String
+        $out=& $Shell -NoProfile -NonInteractive -ExecutionPolicy Bypass @Arguments 2>&1|Out-String
         return [pscustomobject]@{Code=$LASTEXITCODE;Refused=($LASTEXITCODE -eq 1 -and $out -match 'refuses to clean' -and $out -notmatch 'Would remove');Out=$out}
     }finally{
         foreach($n in $names){[Environment]::SetEnvironmentVariable($n,$saved[$n])}
     }
+}
+function Invoke-DryRun([string]$Target,[string[]]$Extra=@(),[string]$UserProfile=$profileDir){
+    Invoke-Product (@('-File',$SourcePath,'-TargetDir',$Target,'-RetentionMinutes','60','-DryRun')+$Extra) $UserProfile
+}
+# -Command, because Windows PowerShell 5.1 drops an empty argument when it
+# starts another program.
+function Invoke-DryRunCommand([string]$TargetOption){
+    Invoke-Product @('-Command',"& '$($SourcePath.Replace("'","''"))' $TargetOption -RetentionMinutes 60 -DryRun; exit `$LASTEXITCODE")
 }
 
 try{
@@ -65,6 +74,16 @@ try{
     Check 'folder without refused folders inside still allowed with -IncludeSubfolders' ($r.Code -eq 0 -and $r.Out -match 'Candidates: 1')
     $r=Invoke-DryRun (Join-Path $profileDir 'Pictures\Screenshots') @('-IncludeSubfolders')
     Check 'Screenshots folder still allowed with -IncludeSubfolders' ($r.Code -eq 0 -and $r.Out -match 'Candidates: 1')
+
+    # --- an empty target is an error, not "no target given" ------------------
+    # The profile has a default Screenshots folder with an old image, so
+    # falling back to auto-detection would list it.
+    $r=Invoke-DryRunCommand ''
+    Check 'default Screenshots folder still used without -TargetDir' ($r.Code -eq 0 -and $r.Out -match 'Candidates: 1')
+    foreach($option in "-TargetDir ''","-TargetDir '  '",'-TargetDir $null'){
+        $r=Invoke-DryRunCommand $option
+        Check "$option refused" ($r.Code -eq 1 -and $r.Out -match 'The value for -TargetDir is empty' -and $r.Out -notmatch 'Would remove')
+    }
 
     # --- names that language-aware comparison gets wrong ---------------------
     # U+0301 (combining accent) joins the preceding backslash; U+00AD (soft
