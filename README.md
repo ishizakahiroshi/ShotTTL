@@ -165,7 +165,9 @@ wscript.exe .\scripts\windows\run-hidden.vbs -RetentionMinutes 60
 
 You can pass the usual Windows options after `run-hidden.vbs`:
 
-`wscript.exe .\scripts\windows\run-hidden.vbs -TargetDir "C:\Users\you\Pictures\Screenshots" -RetentionMinutes 1440` <!-- doxguard: allow C:\Users\ -->
+```text
+wscript.exe .\scripts\windows\run-hidden.vbs -TargetDir "C:\Captures\Screenshots" -RetentionMinutes 1440
+```
 
 In Task Scheduler, set **Program/script** to:
 
@@ -195,12 +197,13 @@ ShotTTL is intentionally conservative:
 
 - Trash mode is the default.
 - Permanent deletion only happens with `-DeleteMode Delete` or `--delete`.
+- On Windows, Trash mode stops with exit code 1 and removes nothing when the target is on a drive that may have no Recycle Bin: a removable drive (e.g. a USB stick), a mapped network drive, a drive of another or unknown type, or a drive letter made with `subst`, for a folder or for a whole disk. It also stops when the Recycle Bin is turned off for that drive. Windows would delete the images there permanently instead. A dry-run in Trash mode stops the same way. Only if permanent deletion is what you want, use `-DeleteMode Delete`. Drives that Windows lists as local disks work as before.
 - Dry-run is available before every real cleanup.
 - Broad folders such as the home folder, Desktop, Downloads, Documents, and Pictures are refused — including any subfolder of those locations (e.g. `Documents\Reports`). The only exceptions are the dedicated screenshot folders listed under `-TargetDir` / `--target` in [Options](#options) below.
 - With `-IncludeSubfolders` / `--include-subfolders`, a folder that contains any of these refused folders (e.g. `C:\Users` or `/home`) is refused too, because the run would reach them as subfolders.
 - On Windows, the real locations of Desktop / Documents / Pictures / Downloads are refused too (for example when OneDrive backs them up or they were moved to another drive), as are the same four folders inside the OneDrive folder and the OneDrive folder itself. When one of these folders or the home folder is a junction or symbolic link, the folder it points at is refused in the same way. The `Screenshots` folder inside the real Pictures and Desktop folders, and `Pictures\Screenshots` / `Desktop\Screenshots` inside each OneDrive folder, stay allowed.
 - On macOS / Linux, these folders are also compared by identity, so a different letter case on a case-insensitive disk (e.g. `~/documents`) is refused too. The XDG user folders from `~/.config/user-dirs.dirs` (e.g. a localized Pictures or Documents folder) are refused as well, together with any subfolder. As with `~/Pictures` and `~/Desktop`, the only exception is a folder named exactly `Screenshots` directly inside the XDG Pictures or Desktop folder (e.g. `~/Bilder/Screenshots`). A screenshot folder with a localized name (e.g. `~/Bilder/Bildschirmfotos`) is refused, so a scheduled run that targets it exits with code 1 without removing anything; save screenshots to a `Screenshots` folder there, or to a separate folder such as `~/screenshots`, and pass that with `--target`. The file is read as text, never executed.
-- Reparse points / symlinks as the target are refused. On Windows, a target reached through a junction or symbolic link anywhere in its path is refused too. On Unix, intermediate symlink components below the home folder (e.g. `~/Pictures` itself being a symlink) are also refused so allow/deny checks cannot be escaped through redirection. This includes the screenshot folders: if `~/Pictures` or `~/.claude` is a symlink (for example to a data drive, or created by a dotfiles manager), `~/Pictures/Screenshots` or `~/.claude/screenshots` is refused. A scheduled run without `--target` skips a refused folder and uses the next default screenshot folder; if no other default screenshot folder can be used, it exits with code 1 without cleaning. If `~/.claude` is the symlink, you can pass the real folder the link points at with `--target` (it must not be inside Desktop / Downloads / Documents / Pictures). If `~/Pictures` is the symlink, the real folder behind it is the real Pictures folder, so its Screenshots folder is refused too; save screenshots to a separate folder such as `~/screenshots` and pass that with `--target`. On Windows, `-IncludeSubfolders` never descends into reparse-point directories (junctions / directory symlinks).
+- Reparse points / symlinks as the target are refused. On Windows, a target reached through a junction or symbolic link anywhere in its path, or on a drive mounted in a folder, is refused too. On Unix, intermediate symlink components below the home folder (e.g. `~/Pictures` itself being a symlink) are also refused so allow/deny checks cannot be escaped through redirection. This includes the screenshot folders: if `~/Pictures` or `~/.claude` is a symlink (for example to a data drive, or created by a dotfiles manager), `~/Pictures/Screenshots` or `~/.claude/screenshots` is refused. A scheduled run without `--target` skips a refused folder and uses the next default screenshot folder; if no other default screenshot folder can be used, it exits with code 1 without cleaning. If `~/.claude` is the symlink, you can pass the real folder the link points at with `--target` (it must not be inside Desktop / Downloads / Documents / Pictures). If `~/Pictures` is the symlink, the real folder behind it is the real Pictures folder, so its Screenshots folder is refused too; save screenshots to a separate folder such as `~/screenshots` and pass that with `--target`. On Windows, `-IncludeSubfolders` never descends into reparse-point directories (junctions / directory symlinks).
 - Hidden/system files are skipped on Windows.
 - Dotfiles are skipped on macOS / Linux.
 - Subfolders are excluded unless explicitly requested.
@@ -220,11 +223,12 @@ ShotTTL is intentionally conservative:
 
 - `-TargetDir`: screenshot folder to clean. When omitted, ShotTTL tries common screenshot folders in this order: `%USERPROFILE%\OneDrive\Pictures\Screenshots`, `%USERPROFILE%\Pictures\Screenshots`, `%USERPROFILE%\Desktop\Screenshots`, `%USERPROFILE%\.claude\screenshots`. Reparse points (junctions / symbolic links) are refused. An empty value (`-TargetDir ""`) is an error: ShotTTL exits with code 1 and removes nothing.
 - `-RetentionMinutes`: keep files modified within this many minutes. Default: `1440`.
-- `-DeleteMode`: `Trash` or `Delete`. Default: `Trash`.
+- `-DeleteMode`: `Trash` or `Delete`. Default: `Trash`. `Trash` stops with exit code 1 on a drive that may have no Recycle Bin (see [Safety](#safety)).
 - `-DryRun`: print and log candidates without removing files.
 - `-IncludeSubfolders`: include files in child folders. Default: off.
 - `-Quiet`: reduce console output while still writing logs.
 - `-CreateTargetIfMissing`: create the target folder if it does not exist.
+- `-CopyTo`, `-WatchCopy`, `-CopyWindowMinutes`, `-CopySince`: copy new screenshots to another folder instead of cleaning. See [Optional recent-copy mode](#optional-recent-copy-mode-windows).
 - `-Help`: show help.
 
 ### macOS / Linux
@@ -246,6 +250,36 @@ ShotTTL is intentionally conservative:
 - `--quiet`: reduce console output while still writing logs.
 - `--create-target-if-missing`: create the target folder when it does not exist.
 - `--help`: show help.
+
+### Optional recent-copy mode (Windows)
+
+Create a dedicated destination directory first. Preview eligible images with
+`shotttl.ps1 -TargetDir C:\Captures -CopyTo W:\Incoming -DryRun`.
+Use `-WatchCopy` instead of `-DryRun` to poll every two seconds, or omit both for one pass.
+Copy mode never runs source cleanup. Start it separately from your existing cleanup task.
+It processes top-level images modified within `-CopyWindowMinutes` (default 30);
+use `-CopySince` with an ISO timestamp to exclude captures made before activation.
+While offline it retries, and on reconnection sends only still-eligible images.
+The final image becomes visible by rename after the copy completes. The filename
+contains the source modification time in UTC for ordering and expiration.
+
+- The folder you copy from passes the same checks as a folder you clean, so Documents and the other folders listed under [Safety](#safety) are refused.
+- `-CopyTo` is the path of a folder that already exists; the root of a drive or of a network share is refused. For a network share, sign in to it in Windows first; ShotTTL does not ask for or store a password.
+- An image whose modified time is in the future (for example because the clock of the PC was wrong) is not copied until that time is reached. The log names such an image.
+- An image that cannot be copied, for example because another program has it open, does not hold back the others. One pass then exits with code 1 and names the image. The watcher tries again and writes one line per image to the log.
+- The watcher copies each image once. Repeated single passes copy an image again when you have moved its copy away and the image is still recent enough.
+
+To expire copies while the sender is offline, schedule
+`python3 scripts/unix/expire-copies.py /absolute/receiver/directory --minutes 30 --apply`
+once per minute on the receiving host (Python 3.8+). Omit `--apply` to preview.
+Reserve this directory and the generated `shotttl-` and `.shotttl-` names for this job.
+Only matching expired generated names are removed, without recursing. Move images
+you want to keep to another folder.
+
+- The home folder, Desktop, Documents, Downloads and Pictures of the user who runs it (also as set in `~/.config/user-dirs.dirs`) are refused, including any subfolder of those four, as for `--target`. A `Screenshots` folder directly inside Desktop or Pictures is allowed.
+- When a copy cannot be removed, the other expired copies are still removed. The run then names the file and exits with code 1.
+- When the clock of the sender runs ahead, a copy dated in the future expires by the time it arrived on the receiving host.
+- Do not set `--minutes` lower than `-CopyWindowMinutes`. Repeated single passes would send an expired copy again.
 
 ## Logs
 

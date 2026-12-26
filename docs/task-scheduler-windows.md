@@ -52,6 +52,8 @@ Pass the same options you would pass to `shotttl.ps1`, after the VBS path:
 
 Use `-DeleteMode Delete` only when you intentionally want permanent deletion.
 
+If the folder is on a removable drive, a mapped network drive or a drive letter made with `subst`, the default Trash mode stops with exit code 1 and removes nothing, because Windows may have no Recycle Bin there. Save screenshots to a folder on a local disk, or use `-DeleteMode Delete` if permanent deletion is fine.
+
 Notes:
 
 - `run-hidden.vbs` always runs ShotTTL with `-Quiet` and no visible window, so there is no on-screen output even for `-DryRun`. To preview candidates interactively, run `shotttl.ps1` directly with `-DryRun` (see **Before Scheduling** above) and inspect `%APPDATA%\ShotTTL\logs`.

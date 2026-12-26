@@ -166,7 +166,9 @@ wscript.exe .\scripts\windows\run-hidden.vbs -RetentionMinutes 60
 
 例:
 
-`wscript.exe .\scripts\windows\run-hidden.vbs -TargetDir "C:\Users\you\Pictures\Screenshots" -RetentionMinutes 1440` <!-- doxguard: allow C:\Users\ -->
+```text
+wscript.exe .\scripts\windows\run-hidden.vbs -TargetDir "C:\Captures\Screenshots" -RetentionMinutes 1440
+```
 
 タスクスケジューラで動かす場合は、**Program/script** に以下を指定します。
 
@@ -196,12 +198,13 @@ ShotTTL は削除系ツールなので、安全側に倒しています。
 
 - デフォルトは Trash モードです。
 - 完全削除は `-DeleteMode Delete` または `--delete` 指定時だけです。
+- Windows の Trash モードは、ゴミ箱が無いかもしれないドライブのフォルダを指定すると、何も消さずに終了コード 1 で止まります。取り外せるドライブ（USB メモリなど）、割り当てたネットワークドライブ、そのほかの種類や種類が分からないドライブ、`subst` で作ったドライブ文字（フォルダに付けた文字も、ディスク全体に付けた文字も）が当たります。そのドライブのゴミ箱を使わない設定にしている場合も止まります。こうした場所では、Windows がゴミ箱に入れずに完全に消すためです。Trash モードの dry-run も同じように止まります。完全に消えてよい場合だけ `-DeleteMode Delete` を指定してください。Windows がローカルディスクとして扱うドライブは、今までどおり使えます。
 - 実行前に dry-run で対象を確認できます。
 - ホームフォルダ、Desktop、Downloads、Documents、Pictures など広すぎるフォルダは拒否します。これらの**直下のサブフォルダ**（例: `Documents\Reports`）も同様に拒否します。例外は、下の「[オプション](#オプション)」の `-TargetDir` / `--target` に挙げたスクリーンショット専用フォルダのみです。
 - `-IncludeSubfolders` / `--include-subfolders` を付けたときは、これらの拒否するフォルダを中に含むフォルダ（例: `C:\Users` や `/home`）も拒否します。サブフォルダとして、そこまで掃除が届くためです。
 - Windows では、Desktop・Documents・Pictures・Downloads の実際の場所（OneDrive でバックアップしている場合や、別のドライブへ移した場合）も拒否します。OneDrive フォルダの中の同じ 4 つのフォルダと、OneDrive フォルダそのものも拒否します。これらのフォルダやホームフォルダが junction やシンボリックリンクの場合は、リンク先のフォルダも同じように拒否します。実際の Pictures と Desktop の中の `Screenshots` フォルダと、各 OneDrive フォルダの中の `Pictures\Screenshots`・`Desktop\Screenshots` は許可したままです。
 - macOS / Linux では、これらのフォルダを実体（同じフォルダかどうか）でも比べます。大文字小文字を区別しないディスクで `~/documents` のように書いた場合も拒否します。`~/.config/user-dirs.dirs` の XDG ユーザーフォルダ（例: 言語ごとの名前のピクチャやドキュメント）も、その下のサブフォルダも拒否します。`~/Pictures` や `~/Desktop` と同じく、例外は XDG のピクチャまたはデスクトップの直下にある、名前がちょうど `Screenshots` のフォルダだけです（例: `~/ピクチャ/Screenshots`）。言語ごとの名前のスクリーンショット用フォルダ（例: `~/Bilder/Bildschirmfotos`）は拒否するので、そこを対象にした定時実行は何も消さずに終了コード 1 で終わります。その場合は、そこの `Screenshots` フォルダか、`~/screenshots` のような別のフォルダにスクリーンショットを保存し、そのフォルダを `--target` に指定してください。このファイルは文字列として読むだけで、実行はしません。
-- target に Reparse Point / symlink を指定された場合は拒否します。Windows では、パスの途中に junction やシンボリックリンクがある場合も拒否します。Unix ではホームフォルダより下のパス途中の中間 symlink（例: `~/Pictures` 自体が symlink）も拒否し、許可・拒否判定のすり抜けを防ぎます。スクリーンショット用のフォルダも例外ではありません。`~/Pictures` や `~/.claude` が symlink（データ用のドライブへのリンクや、dotfiles 管理の道具が作ったリンクなど）の場合、`~/Pictures/Screenshots` や `~/.claude/screenshots` も拒否します。`--target` を付けない定時実行は、拒否したフォルダを飛ばして次の既定のスクリーンショットフォルダを使い、使える既定のフォルダがほかに無いときは掃除せずに終了コード 1 で終わります。`~/.claude` が symlink の場合は、リンク先の実際のフォルダを `--target` に指定できます（デスクトップ・ダウンロード・ドキュメント・ピクチャの中でないこと）。`~/Pictures` が symlink の場合は、リンク先の実際のフォルダが本物のピクチャフォルダなので、その中の Screenshots も拒否します。`~/screenshots` のような別のフォルダにスクリーンショットを保存し、そのフォルダを `--target` に指定してください。Windows では `-IncludeSubfolders` 時に reparse point ディレクトリ（junction / ディレクトリ symlink）へ降りません。
+- target に Reparse Point / symlink を指定された場合は拒否します。Windows では、パスの途中に junction やシンボリックリンクがある場合と、フォルダにマウントしたドライブの中の場合も拒否します。Unix ではホームフォルダより下のパス途中の中間 symlink（例: `~/Pictures` 自体が symlink）も拒否し、許可・拒否判定のすり抜けを防ぎます。スクリーンショット用のフォルダも例外ではありません。`~/Pictures` や `~/.claude` が symlink（データ用のドライブへのリンクや、dotfiles 管理の道具が作ったリンクなど）の場合、`~/Pictures/Screenshots` や `~/.claude/screenshots` も拒否します。`--target` を付けない定時実行は、拒否したフォルダを飛ばして次の既定のスクリーンショットフォルダを使い、使える既定のフォルダがほかに無いときは掃除せずに終了コード 1 で終わります。`~/.claude` が symlink の場合は、リンク先の実際のフォルダを `--target` に指定できます（デスクトップ・ダウンロード・ドキュメント・ピクチャの中でないこと）。`~/Pictures` が symlink の場合は、リンク先の実際のフォルダが本物のピクチャフォルダなので、その中の Screenshots も拒否します。`~/screenshots` のような別のフォルダにスクリーンショットを保存し、そのフォルダを `--target` に指定してください。Windows では `-IncludeSubfolders` 時に reparse point ディレクトリ（junction / ディレクトリ symlink）へ降りません。
 - Windows では Hidden/System ファイルをスキップします。
 - macOS / Linux ではドットファイルと隠しディレクトリ配下をスキップします。
 - サブフォルダは明示指定時だけ対象にします。
@@ -221,11 +224,12 @@ ShotTTL は削除系ツールなので、安全側に倒しています。
 
 - `-TargetDir`: 整理対象のスクリーンショットフォルダ。省略時は次の順で自動検出します: `%USERPROFILE%\OneDrive\Pictures\Screenshots` → `%USERPROFILE%\Pictures\Screenshots` → `%USERPROFILE%\Desktop\Screenshots` → `%USERPROFILE%\.claude\screenshots`。junction やシンボリックリンクは拒否します。空の値（`-TargetDir ""`）を渡すとエラーになり、何も消さずに終了コード 1 で終わります。
 - `-RetentionMinutes`: この分数以内に更新されたファイルを残します。デフォルトは `1440`。
-- `-DeleteMode`: `Trash` または `Delete`。デフォルトは `Trash`。
+- `-DeleteMode`: `Trash` または `Delete`。デフォルトは `Trash`。`Trash` は、ゴミ箱が無いかもしれないドライブでは終了コード 1 で止まります（「[安全設計](#安全設計)」を参照）。
 - `-DryRun`: ファイルを消さず、対象候補だけを表示・ログ出力します。
 - `-IncludeSubfolders`: サブフォルダも対象にします。デフォルトは無効。
 - `-Quiet`: 標準出力を減らします。ログは残ります。
 - `-CreateTargetIfMissing`: 対象フォルダが存在しない場合に作成します。
+- `-CopyTo`・`-WatchCopy`・`-CopyWindowMinutes`・`-CopySince`: 整理の代わりに、新しいスクリーンショットを別のフォルダへ写します。「[Windows の新着コピー（任意）](#windows-の新着コピー任意)」を参照してください。
 - `-Help`: ヘルプを表示します。
 
 ### macOS / Linux
@@ -247,6 +251,31 @@ ShotTTL は削除系ツールなので、安全側に倒しています。
 - `--quiet`: 標準出力を減らします。ログは残ります。
 - `--create-target-if-missing`: 対象フォルダが存在しない場合に作成します。
 - `--help`: ヘルプを表示します。
+
+### Windows の新着コピー（任意）
+
+受け側に専用フォルダを作り、まず `shotttl.ps1 -TargetDir C:\Captures -CopyTo W:\Incoming -DryRun` で対象を確認します。
+`-DryRun` を `-WatchCopy` に替えると2秒ごとに新着を確認します。どちらも付けないと1回で終了します。
+コピー時に元画像の削除は実行しません。既存の削除タスクとは別に起動してください。
+対象は直下の画像で、最終更新から `-CopyWindowMinutes`（既定30分）以内のものです。
+開始前の画像を除く場合は `-CopySince` に ISO 形式の日時を指定します。切断中は再試行し、復帰時点で期限内のものだけを送ります。
+コピー完了後に UTC の元更新時刻を含むファイル名で公開します。
+
+- コピー元のフォルダは、整理するフォルダと同じ確認を通します。ドキュメントなど「[安全設計](#安全設計)」に挙げたフォルダは拒否します。
+- `-CopyTo` には、すでにあるフォルダのパスを指定します。ドライブや共有の一番上（ルート）は拒否します。ネットワーク上の共有フォルダには、先に Windows でサインインしておいてください。ShotTTL はパスワードを聞かず、保存もしません。
+- 更新日時が先の日時になっている画像（PC の時計が狂っていた場合など）は、その日時になるまで写しません。その画像の名前はログに残ります。
+- ほかのアプリが開いているなどで写せない画像があっても、残りの画像は写します。1 回だけの実行では、その画像の名前を表示して終了コード 1 で終わります。`-WatchCopy` では再試行し、ログには画像ごとに 1 行だけ残します。
+- `-WatchCopy` は同じ画像を 1 回だけ写します。1 回だけの実行を繰り返す場合は、写したファイルを別の場所へ移すと、元の画像が期限内の間はもう一度写します。
+
+送信元の電源が切れていても期限を守るには、受け側で
+`python3 scripts/unix/expire-copies.py /absolute/receiver/directory --minutes 30 --apply` を毎分起動します（Python 3.8以上）。
+`--apply` を外すと削除予定の表示のみです。専用フォルダ内の生成名に一致する期限切れのファイルだけを処理します。
+長く保管したい画像は別フォルダへ移してください。
+
+- 実行するユーザーのホームフォルダと、デスクトップ・ドキュメント・ダウンロード・ピクチャ（その中のフォルダと、`~/.config/user-dirs.dirs` で決めた場所も含む）は、`--target` と同じく拒否します。デスクトップとピクチャの直下の `Screenshots` フォルダは使えます。
+- 消せないファイルがあっても、残りの期限切れは消します。消せなかったファイルの名前を表示し、終了コード 1 で終わります。
+- 送信元の時計が進んでいて先の日時が付いたファイルは、受け側に届いた時刻から期限を数えます。
+- `--minutes` は `-CopyWindowMinutes` より短くしないでください。1 回だけの実行を繰り返す場合に、消したファイルがもう一度送られます。
 
 ## ログ
 

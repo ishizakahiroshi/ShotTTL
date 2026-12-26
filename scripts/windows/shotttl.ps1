@@ -16,7 +16,14 @@ param(
 
     [switch]$CreateTargetIfMissing,
 
-    [switch]$Help
+    [switch]$Help,
+
+    [ValidateNotNullOrEmpty()]
+    [string]$CopyTo,
+    [switch]$WatchCopy,
+    [ValidateRange(1, 525600)]
+    [int]$CopyWindowMinutes = 30,
+    [datetimeoffset]$CopySince = [datetimeoffset]::MinValue
 )
 
 Set-StrictMode -Version 2.0
@@ -32,9 +39,14 @@ Usage:
   .\shotttl.ps1 [-TargetDir PATH] [-RetentionMinutes MINUTES] [-DeleteMode Trash|Delete] [-DryRun]
 
 Options:
+  -CopyTo PATH              Only copy recent images to an existing dedicated folder.
+  -WatchCopy                Repeat copy passes until stopped (requires -CopyTo).
+  -CopyWindowMinutes MIN    Maximum source age to copy; default 30 minutes.
+  -CopySince DATE           Optional first eligible source timestamp (ISO 8601).
   -TargetDir PATH           Screenshot folder to clean. Auto-detected when omitted.
   -RetentionMinutes MIN     Keep files modified within this many minutes. Default: 1440.
-  -DeleteMode MODE          Trash or Delete. Default: Trash.
+  -DeleteMode MODE          Trash or Delete. Default: Trash. Trash stops with exit code 1 on a
+                            drive that may have no Recycle Bin (removable, network, subst).
   -DryRun                   Show what would be removed without changing files.
   -IncludeSubfolders        Include files in child folders. Default: off.
   -Quiet                    Reduce console output. Logs are still written.
@@ -698,6 +710,91 @@ function Get-CleanupCandidates {
     return $results
 }
 
+function Get-DriveKind {
+    # Fixed, Removable, Network, CDRom, Ram, Unknown or NoRootDirectory.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root
+    )
+
+    return [string](New-Object System.IO.DriveInfo($Root)).DriveType
+}
+
+function Get-DriveVolumeId {
+    # "{guid}" of the volume that Windows mounted at a drive letter. "" for any
+    # other letter (e.g. one made with subst). The letter is looked up in the
+    # list of all volumes, because "mountvol X:\ /L" answers for a subst letter
+    # of a whole drive as if it were that drive.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root
+    )
+
+    # Windows PowerShell 5.1 would turn an error text of mountvol into a stop.
+    $ErrorActionPreference = "Continue"
+    $volumeId = ""
+    foreach ($line in @(& (Join-Path ([Environment]::SystemDirectory) "mountvol.exe") 2>&1)) {
+        $text = ([string]$line).Trim()
+        if ($text -match '^\\\\\?\\Volume(\{[0-9A-Fa-f-]+\})\\$') {
+            $volumeId = $Matches[1]
+        }
+        elseif ([string]::Equals($text, $Root, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $volumeId
+        }
+    }
+    return ""
+}
+
+function Get-RegistryNumber {
+    # 0 when the value is missing.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Name
+    )
+
+    try {
+        return [int64](Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction Stop).$Name
+    }
+    catch {
+        return 0
+    }
+}
+
+function Get-MissingTrashReason {
+    # Why the drive of Path may have no working Recycle Bin. "" for a local disk
+    # that has one. Without a Recycle Bin, Windows deletes the file permanently
+    # and still reports success, so this has to be known before the first file.
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    $root = [System.IO.Path]::GetPathRoot($Path)
+    $kind = Get-DriveKind -Root $root
+    if ($kind -ne "Fixed") {
+        return ("{0} is not a local disk (drive type: {1})" -f $root, $kind)
+    }
+
+    # A letter made with subst has the drive type of the disk behind it, but
+    # Windows does not use the Recycle Bin of that disk.
+    $volumeId = Get-DriveVolumeId -Root $root
+    if ($volumeId -eq "") {
+        return ("{0} is not a disk volume of its own (e.g. a drive letter made with subst)" -f $root)
+    }
+
+    $settings = "Software\Microsoft\Windows\CurrentVersion"
+    if ((Get-RegistryNumber -Path "HKCU:\$settings\Policies\Explorer" -Name "NoRecycleFiles") -ne 0 -or
+        (Get-RegistryNumber -Path "HKLM:\$settings\Policies\Explorer" -Name "NoRecycleFiles") -ne 0 -or
+        (Get-RegistryNumber -Path "HKCU:\$settings\Explorer\BitBucket\Volume\$volumeId" -Name "NukeOnDelete") -ne 0) {
+        return ("the Recycle Bin is turned off for {0}" -f $root)
+    }
+
+    return ""
+}
+
 function Initialize-TrashBackend {
     if ($Script:TrashBackend) {
         return $Script:TrashBackend
@@ -835,6 +932,16 @@ if ($Help) {
 }
 
 try {
+    $copyMode = $PSBoundParameters.ContainsKey('CopyTo')
+    if (-not $copyMode -and ($WatchCopy -or $PSBoundParameters.ContainsKey('CopySince') -or $PSBoundParameters.ContainsKey('CopyWindowMinutes'))) {
+        throw 'Copy options require -CopyTo.'
+    }
+    if ($copyMode -and ($IncludeSubfolders -or $CreateTargetIfMissing -or $PSBoundParameters.ContainsKey('DeleteMode') -or $PSBoundParameters.ContainsKey('RetentionMinutes'))) {
+        throw 'Copy mode cannot be combined with cleanup options.'
+    }
+    if ($copyMode -and [string]::IsNullOrWhiteSpace($CopyTo)) {
+        throw 'The value for -CopyTo is empty. Pass an existing folder that is used only for these copies.'
+    }
     if ([string]::IsNullOrWhiteSpace($TargetDir)) {
         # An empty value (for example an unset variable in a script) is not the
         # same as leaving -TargetDir out: do not clean a folder nobody named.
@@ -852,6 +959,16 @@ try {
         exit 1
     }
 
+    # Copy mode removes nothing, so it does not need a Recycle Bin.
+    if (-not $copyMode -and $DeleteMode -eq "Trash" -and ($CreateTargetIfMissing -or (Test-Path -LiteralPath $TargetDir -PathType Container))) {
+        $missingTrash = Get-MissingTrashReason -Path $TargetDir
+        if ($missingTrash -ne "") {
+            Write-Log ("Stopped before cleanup, the Recycle Bin may not be available: {0}. Target={1}" -f $missingTrash, $TargetDir) "ERROR"
+            Write-StderrLine ("ShotTTL stopped: the Recycle Bin may not be available, because {0}. Nothing was removed. Trash mode could delete images there permanently. Only if permanent deletion is what you want, use -DeleteMode Delete." -f $missingTrash)
+            exit 1
+        }
+    }
+
     if (-not (Test-Path -LiteralPath $TargetDir -PathType Container)) {
         if ($CreateTargetIfMissing) {
             New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
@@ -862,6 +979,11 @@ try {
             Write-StderrLine ("Target directory does not exist: {0}. Use -CreateTargetIfMissing to create it." -f $TargetDir)
             exit 1
         }
+    }
+
+    if ($copyMode) {
+        . (Join-Path $PSScriptRoot 'copy-recent.ps1') -Source $TargetDir -Destination (Convert-ToFullPath -Path $CopyTo) -Minutes $CopyWindowMinutes -Since $CopySince.UtcDateTime -Watch:$WatchCopy -Preview:$DryRun
+        exit 0
     }
 
     Write-Log ("Run started. Target={0}; RetentionMinutes={1}; DeleteMode={2}; DryRun={3}; IncludeSubfolders={4}" -f $TargetDir, $RetentionMinutes, $DeleteMode, [bool]$DryRun, [bool]$IncludeSubfolders)
