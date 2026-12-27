@@ -517,12 +517,10 @@ EOF
 }
 
 is_image_file() {
-    local file lower
-    file="$1"
-    lower="$(printf '%s' "$file" | tr '[:upper:]' '[:lower:]')"
-
-    case "$lower" in
-        *.png|*.jpg|*.jpeg|*.webp|*.bmp|*.gif) return 0 ;;
+    # Match the original name. Command substitution strips trailing newlines.
+    case "$1" in
+        *.[pP][nN][gG]|*.[jJ][pP][gG]|*.[jJ][pP][eE][gG]) return 0 ;;
+        *.[wW][eE][bB][pP]|*.[bB][mM][pP]|*.[gG][iI][fF]) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -661,7 +659,8 @@ cleanup() {
     log "INFO" "Run started. Target=${target}; RetentionMinutes=${RETENTION_MINUTES}; DeleteMode=${DELETE_MODE}; DryRun=${DRY_RUN}; IncludeSubfolders=${INCLUDE_SUBFOLDERS}"
 
     if [ "$INCLUDE_SUBFOLDERS" -eq 1 ]; then
-        find_command=(find "$target" -type f -print0)
+        # Prune hidden entries before reading them, leaving the target itself alone.
+        find_command=(find "$target" -mindepth 1 -name '.*' -prune -o -type f -print0)
     else
         # Depth limits instead of -path "$target": -path treats the target
         # name as a glob, so names with * or [ ] would break the match.

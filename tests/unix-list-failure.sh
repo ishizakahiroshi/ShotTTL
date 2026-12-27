@@ -77,6 +77,14 @@ run pass "$two" --dry-run
 r=0; [ "$RUN_CODE" -eq 0 ] || r=1; has 'Candidates: 2' || r=1
 check 'two old images: dry-run completes with 2 candidates and exit 0' "$r"
 
+names="$fixture/targets/names"
+old_png "$names/photo.PnG"
+old_png "$names/notes.png"$'\n'
+run pass "$names" --dry-run
+r=0; [ "$RUN_CODE" -eq 0 ] || r=1; has 'Candidates: 1' || r=1
+has "Would remove: $names/photo.PnG" || r=1
+check 'mixed-case extension accepted, newline after extension refused' "$r"
+
 # --- failed listings ------------------------------------------------------
 run fail-before "$empty" --dry-run
 r=0; [ "$RUN_CODE" -eq 1 ] || r=1; has 'could not list' || r=1
@@ -117,6 +125,13 @@ if [ "$(id -u)" -ne 0 ] && ! ls "$deep/locked" >/dev/null 2>&1; then
     run pass "$deep" --dry-run
     r=0; [ "$RUN_CODE" -eq 0 ] || r=1; has 'Candidates: 1' || r=1
     check 'unreadable subfolder is not listed without --include-subfolders: exit 0' "$r"
+
+    mv "$deep/locked" "$deep/.locked" || exit 2
+    run pass "$deep" --dry-run --include-subfolders
+    r=0; [ "$RUN_CODE" -eq 0 ] || r=1; has 'Candidates: 1' || r=1
+    has "Would remove: $deep/top.png" || r=1
+    check 'an unreadable hidden subfolder is skipped even with --include-subfolders' "$r"
+    mv "$deep/.locked" "$deep/locked" || exit 2
 else
     printf 'SKIP unreadable subfolder (permissions cannot block reading here)\n'
 fi
