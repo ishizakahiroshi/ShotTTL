@@ -99,7 +99,8 @@ def expire(directory, minutes, apply):
                 # The clock of the sender runs ahead. Count from the arrival on
                 # this host, or the copy would stay until that date.
                 stamp = datetime.fromtimestamp(getattr(info, "st_birthtime", info.st_ctime), timezone.utc)
-            if stamp > cutoff:
+            # A Windows timestamp just past the cutoff can truncate to it too.
+            if stamp >= cutoff:
                 continue
             if apply:
                 os.unlink(path)

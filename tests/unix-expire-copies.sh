@@ -66,6 +66,13 @@ if change == "keep":
             raise PermissionError(13, "Permission denied")
         return real_unlink(path, *args, **kwargs)
     os.unlink = unlink
+elif change == "clock":
+    import datetime
+    class Clock(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromisoformat(value).astimezone(tz)
+    datetime.datetime = Clock
 else:
     real_lstat = os.lstat
     def lstat(path, *args, **kwargs):
@@ -95,6 +102,17 @@ case "$out" in *"Would expire: $(basename "$old")"*) true ;; *) false ;; esac; c
 run "$receiver" --apply
 [ "$code" -eq 0 ] && [ ! -e "$old" ] && [ ! -e "$part" ]; check 'expired copy and unfinished copy removed' $?
 [ -e "$fresh" ] && [ -e "$manual" ] && [ "$(find "$receiver" -mindepth 1 -type d | wc -l)" -eq 1 ]; check 'recent copy, other image and folder kept' $?
+
+# The Windows stamp has seven fractional digits. Try one tick on either
+# side of the cutoff, an exact match and an unfinished copy at the cutoff.
+receiver="$fixture/boundary"
+mkdir -p "$receiver"
+before="shotttl-20240229T2359599999999Z-$digest.png"
+touch "$receiver/$before" "$receiver/shotttl-20240301T0000000000000Z-$digest.png" \
+    "$receiver/shotttl-20240301T0000000000001Z-$digest.png" || exit 1
+TZ=UTC0 touch -t 202403010000 "$receiver/.shotttl-0123456789abcdef0123456789abcdef.part" || exit 1
+run_with clock 2024-03-01T00:30:00+00:00 "$receiver" --minutes 30
+[ "$code" -eq 0 ] && [ "$out" = "Would expire: $before" ]; check 'only copies older than 30 minutes expire' $?
 
 # --- one copy that cannot be removed -----------------------------------------
 new_receiver "$fixture/stuck"
