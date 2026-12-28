@@ -223,7 +223,7 @@ ShotTTL は削除系ツールなので、安全側に倒しています。
 ```
 
 - `-TargetDir`: 整理対象のスクリーンショットフォルダ。省略時は次の順で自動検出します: `%USERPROFILE%\OneDrive\Pictures\Screenshots` → `%USERPROFILE%\Pictures\Screenshots` → `%USERPROFILE%\Desktop\Screenshots` → `%USERPROFILE%\.claude\screenshots`。junction やシンボリックリンクは拒否します。空の値（`-TargetDir ""`）を渡すとエラーになり、何も消さずに終了コード 1 で終わります。
-- `-RetentionMinutes`: この分数以内に更新されたファイルを残します。デフォルトは `1440`。
+- `-RetentionMinutes`: 指定した分数以内に更新されたファイルを残します。1～525600 分（最長 365 日）で指定します。既定値は `1440` 分です。
 - `-DeleteMode`: `Trash` または `Delete`。デフォルトは `Trash`。`Trash` は、ゴミ箱が無いかもしれないドライブでは終了コード 1 で止まります（「[安全設計](#安全設計)」を参照）。
 - `-DryRun`: ファイルを消さず、対象候補だけを表示・ログ出力します。
 - `-IncludeSubfolders`: サブフォルダも対象にします。デフォルトは無効。
@@ -242,8 +242,8 @@ ShotTTL は削除系ツールなので、安全側に倒しています。
 ```
 
 - `--target PATH`: 整理対象のスクリーンショットフォルダ。省略時はスクショ専用フォルダを次の順で自動検出します: `~/Pictures/Screenshots` → `~/.claude/screenshots` → `~/Desktop/Screenshots`。macOS では `defaults read com.apple.screencapture location` で設定済みのフォルダがスクショ専用なら、それを最優先で試します。空の値（`--target ""`）を渡すとエラーになり、何も消さずに終了コード 1 で終わります。
-- `--keep N(m|h|d)`: 指定期間以内に更新されたファイルを残します。任意の正整数と `m`/`h`/`d` を組み合わせて指定でき（例: `30m`、`1h`、`24h`、`7d`、`15m`、`45d`）、単位の大小は問いません。
-- `--retention-minutes MIN`: 分単位で保持時間を指定します。デフォルトは `1440`。
+- `--keep N(m|h|d)`: 指定期間内に更新されたファイルを残します。分なら `1m`～`525600m`、時間なら `1h`～`8760h`、日なら `1d`～`365d` の範囲で整数を指定します。`30m`、`24h`、`7d` のように書きます。単位は大文字でも小文字でも使えます。
+- `--retention-minutes MIN`: 1～525600 分の整数で保持期間を指定します。既定値は `1440` 分です。
 - `--trash`: 古い画像をゴミ箱へ移動します。デフォルト。
 - `--delete`: 古い画像を完全削除します。
 - `--dry-run`: ファイルを消さず、対象候補だけを表示・ログ出力します。

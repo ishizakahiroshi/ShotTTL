@@ -222,7 +222,7 @@ ShotTTL is intentionally conservative:
 ```
 
 - `-TargetDir`: screenshot folder to clean. When omitted, ShotTTL tries common screenshot folders in this order: `%USERPROFILE%\OneDrive\Pictures\Screenshots`, `%USERPROFILE%\Pictures\Screenshots`, `%USERPROFILE%\Desktop\Screenshots`, `%USERPROFILE%\.claude\screenshots`. Reparse points (junctions / symbolic links) are refused. An empty value (`-TargetDir ""`) is an error: ShotTTL exits with code 1 and removes nothing.
-- `-RetentionMinutes`: keep files modified within this many minutes. Default: `1440`.
+- `-RetentionMinutes`: Keep files modified within the last 1 to 525600 minutes (up to 365 days). The default is `1440` minutes.
 - `-DeleteMode`: `Trash` or `Delete`. Default: `Trash`. `Trash` stops with exit code 1 on a drive that may have no Recycle Bin (see [Safety](#safety)).
 - `-DryRun`: print and log candidates without removing files.
 - `-IncludeSubfolders`: include files in child folders. Default: off.
@@ -241,8 +241,8 @@ ShotTTL is intentionally conservative:
 ```
 
 - `--target PATH`: screenshot folder to clean. When omitted, ShotTTL tries common screenshot-only folders in this order: `~/Pictures/Screenshots`, `~/.claude/screenshots`, `~/Desktop/Screenshots`. On macOS the configured screenshot location (`defaults read com.apple.screencapture location`) is tried first when it points at a screenshot-only folder. An empty value (`--target ""`) is an error: ShotTTL exits with code 1 and removes nothing.
-- `--keep N(m|h|d)`: keep files modified within this period. Any positive integer with one of `m`/`h`/`d` is accepted (e.g. `30m`, `1h`, `24h`, `7d`, `15m`, `45d`). The unit letter is case-insensitive.
-- `--retention-minutes MIN`: keep files modified within this many minutes. Default: `1440`.
+- `--keep N(m|h|d)`: Keep files modified within the specified period. Use a whole number from `1` to `525600` for minutes (`m`), `1` to `8760` for hours (`h`), or `1` to `365` for days (`d`). Units are case-insensitive. Examples include `30m`, `24h`, and `7d`.
+- `--retention-minutes MIN`: Set the retention period to a whole number of minutes from `1` to `525600`. The default is `1440` minutes.
 - `--trash`: move old images to trash. Default.
 - `--delete`: permanently delete old images.
 - `--dry-run`: print and log candidates without removing files.
